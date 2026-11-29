@@ -211,7 +211,11 @@ export async function boot(canvas: HTMLCanvasElement) {
     setUi({ phase: 'title', place: k.nav.cur });
     void veilTo(0.05, 2800);
   }
-  setTimeout(() => { w.__ready = true; }, START.auto ? 900 : 400);
+  setTimeout(() => {
+    w.__ready = true;
+    // 进园之后手空下来，再把换季那几套衣裳先画一遍：不挡开门，早点让人进来
+    setTimeout(() => { k.prewarmShaders(); }, 5000);
+  }, START.auto ? 900 : 400);
 }
 
 /** 人此刻停在哪：正在走动（不在题名页、没在做事、没在换处）时记下来 */

@@ -558,11 +558,9 @@ export class Anlewo {
     k.world.tick.push((dt, t) => k.update(dt, t));
     k.update(0.016, 0);
     mark('acts');
-    // 先把着色器都编好，免得第一次转头时卡一下；换季才露面的东西也先画一遍（换季时不停顿）
+    // 着色器先编好（compileAsync 不挡住画面）：不编，第一帧要一口气同步编八秒多，打开反而更慢。
     await k.world.compile();
     mark('compile');
-    k.warmSeasons();
-    mark('warm');
     prog(1, '');
     return k;
   }
@@ -690,10 +688,24 @@ export class Anlewo {
    * 随季节出没的人与生灵（冬天藏着的老龟、夏夜的萤火、这一季不出门的村人……）。
    * 着色器在显卡那头头一回真画时还要再编一道（Windows 上一回两三百毫秒），不趁这时做掉，换季那一下画面就停住了。
    */
-  private warmSeasons() {
+  /** 「换季时才露面」的东西先画一遍。以前这两步挡在进园之前，人对着加载页干等一两秒（手机上更久）；
+   *  现在由界面在进园之后、手空下来时再叫（ks.ts），代价是头一回换季可能顿一下。 */
+  prewarmShaders() {
+    this.warmSeasonsInPieces();
+  }
+
+  /** 换季时才露面的东西，一件一件地先画（每件之间让出一帧，人已经进去了也不会一下停住一两秒） */
+  private warmSeasonsInPieces() {
     const objs: THREE.Object3D[] = [...((this.flora as (FloraLike & { seasonal?: THREE.Object3D[] }) | null)?.seasonal ?? [])];
     if (this.life) objs.push(this.life.group);
-    try { this.world.painter.warm(objs, this.world.camera); } catch (e) { console.warn('换季的东西没能先画一遍', e); }
+    const step = (i: number) => {
+      if (i >= objs.length) return;
+      const t = performance.now();
+      try { this.world.painter.warm([objs[i]], this.world.camera); } catch (e) { console.warn('换季的东西没能先画一遍', e); }
+      this.timings.warm = (this.timings.warm ?? 0) + Math.round(performance.now() - t);
+      setTimeout(() => step(i + 1), 80);
+    };
+    step(0);
   }
 
   /** 拨到某一月（子 0 … 亥 11）：季跟着换（十二消息卦按月拨时用） */

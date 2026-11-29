@@ -25,10 +25,10 @@ export function detectQuality(force?: string | null): Quality {
   const ua = nav.userAgent ?? '';
   const mobile = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(ua) || ((nav.maxTouchPoints ?? 0) > 1 && Math.min(screen.width, screen.height) < 900);
   const cores = nav.hardwareConcurrency ?? 4;
-  // 手机（2026-11-26 起，用户要手机上的人一进来就是高档）：一律用电脑那一档进园——两倍清晰度、全尺寸的笔触图集、地面一样细，
-  //   只是草木九成。哪台撑不住，进园后 adapt 一步步往下降清晰度（宽裕了再升回来），不会一直卡着。
-  //   「声与画」里选「清晰」：手机上到 2.5 倍（三倍屏上再清楚一层，更烫一些）；选「省电」是最低一档（1.5 倍、图集四分之三、草木一半）
-  let tier: Tier = mobile ? 'high' : cores >= 8 ? 'high' : 'mid';
+  // 手机（2026-11-29 起默认中档）：头一版是「手机一进来就高档」，但首开要编译的着色器与每帧像素都多，
+  //   在 TapTap 的 WebView 里打开明显慢；改成中档进园（1.75 倍、草木七成五），「声与画」里选「清晰」仍可到高档。
+  //   哪台撑不住，进园后 adapt 还会一步步往下降清晰度（宽裕了再升回来）。
+  let tier: Tier = mobile ? 'mid' : cores >= 8 ? 'high' : 'mid';
   if (force === 'low' || force === 'mid' || force === 'high') tier = force;
   const T: Record<Tier, Omit<Quality, 'tier' | 'mobile'>> = {
     low: { dpr: mobile ? 1.5 : 1.25, msaa: 4, tex: mobile ? 0.75 : 0.5, density: 0.5 },
