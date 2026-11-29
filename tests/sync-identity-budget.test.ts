@@ -71,6 +71,26 @@ function memoryLimiter() {
 
 const silent = { log() {}, warn() {}, error() {} };
 
+describe('TapTap H5 跨域', () => {
+  it('允许 TapTap 宿主并返回凭证头', async () => {
+    const app = createApp({ config, pool: {}, limiter: memoryLimiter(), fetchImpl: vi.fn(), log: silent });
+    const server = createServer(app.handle);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const { port } = server.address() as { port: number };
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/api/anlewo/identity/session`, {
+        method: 'OPTIONS',
+        headers: { origin: 'https://h5.tapimg.com' },
+      });
+      expect(res.status).toBe(204);
+      expect(res.headers.get('access-control-allow-origin')).toBe('https://h5.tapimg.com');
+      expect(res.headers.get('access-control-allow-credentials')).toBe('true');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
 describe('身份代理的来源地址预算', () => {
   for (const item of CASES) {
     it(`/identity/${item.path}：超过之后回 429，且不再带着客户端密钥去敲身份服务`, async () => {

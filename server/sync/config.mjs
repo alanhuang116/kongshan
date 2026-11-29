@@ -13,10 +13,13 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-/** 两个正式的站：GitHub Pages 与测试机。localhost/127.0.0.1 的任意端口总是放行（见 originAllowed） */
+/** 正式站与 TapTap H5 宿主。localhost/127.0.0.1 的任意端口总是放行（见 originAllowed） */
 export const DEFAULT_CORS = Object.freeze([
   'https://alanhuang116.github.io',
   'https://kongshan.169-58-39-104.nip.io',
+  'https://h5.tapimg.com',
+  'https://h5.taptap.com',
+  'https://www.taptap.cn',
 ]);
 
 /** 配置有问题：启动时抛出，进程直接退出（不带着半套配置跑） */

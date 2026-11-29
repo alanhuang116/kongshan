@@ -65,6 +65,7 @@ export function createApp({ config, pool, limiter, fetchImpl = globalThis.fetch,
     res.setHeader('vary', 'Origin');
     res.setHeader('access-control-allow-methods', 'GET,POST,PUT,OPTIONS');
     res.setHeader('access-control-allow-headers', 'content-type,x-anlewo-uid,authorization');
+    res.setHeader('access-control-allow-credentials', 'true');
     res.setHeader('access-control-max-age', '600');
   }
 
