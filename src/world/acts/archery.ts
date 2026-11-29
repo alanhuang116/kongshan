@@ -7,6 +7,8 @@
  *   一个人来：村里的一位后生站在下射的物上陪你，轮着射（谁来看此刻谁不在近处）；射完了比筹，不胜的举觯自饮（只是一句话）。
  *   同游时近处有人：「邀某某同射」，他应了就站到另一个物上，两边各射各的、看得见对面的箭（发出去的是出手那一刻的数，两边算出来的弧一样）。
  *   他走了、久不发箭：村里的后生接过弓，替他把这一轮射完。
+ *   天黑了村里人都歇了（play/games/hours.ts）：只能与同游的人射，园里没有别人时这件事就不出；正射着的射完为止。
+ *   夜里他走了，没有人接：这一轮就到这里（自己四矢都射完了的照样上榜）。
  * 器物在 play/archery.ts，箭怎么飞、中在哪在 play/games/arrow.ts。成绩上榜（一轮几筹，play/board.ts 的 'archery'）。
  */
 import * as THREE from 'three';
@@ -14,7 +16,8 @@ import type { Anlewo } from '../Anlewo';
 import type { Act } from './types';
 import { ARROW_LEN, ArrowStrips, Bow, Cloth, Flag, RANGE, markY, rangeGeo, targetCenter } from '../play/archery';
 import { HOU, RING_NAME, WIND_K, arrowAt, arrowVel, crossTarget, loose, ring, shotFrom, shotInts, type Shot, type Target } from '../play/games/arrow';
-import { Match, inboxChoices, inviteChoices } from '../play/games/match';
+import { Match } from '../play/games/match';
+import { companyChoices, companyWatch, nightLine, offerNow } from '../play/games/hours';
 import { DEBUG, Partner, afterFrame, cn, hasKb, pickWho, rankText, shunning, windFrom, type Who } from '../play/games/kit';
 import { dice, hash } from '../play/games/dice';
 import '../play/games/boards';
@@ -87,22 +90,27 @@ export function create(k: Anlewo): Act | null {
   const keep = shunning(5);
   const match = new Match('archery', 'archery', {
     range: 30,
-    invited: (fr, label) => { k.note(`${label}在射圃邀你同射——到村塾东南的射圃，点「射箭」应邀`, 'net'); if (k.act === act && (phase === 'intro' || phase === 'end')) intro(); },
+    invited: (fr, label) => { k.note(`${label}邀你同射。到村塾东南的射圃，点「射箭」应邀`, 'net'); if (k.act === act) refresh(); },
     start: (peer, side) => startMatch(peer, side),
     msg: (op, d) => onMsg(op, d),
     end: (why, label) => endMatch(why, label),
   });
-  /** 对面是谁：同游的那一位，或陪射的村里人 */
-  const foeName = () => (match.cur ? match.label(match.peer) : partner?.name ?? '');
+  /** 对面是谁：同游的那一位，或陪射的村里人（都走了：方才那一位） */
+  let lastFoe = '';
+  const foeName = () => (match.cur ? match.label(match.peer) : partner?.name ?? lastFoe);
+  /** 夜里对面走了（「某某走了」「某某久不应」）：等正在飞的那一箭落定，这一轮就到这里 */
+  let gone = '';
+  /** 谁可以邀、天黑没黑变了：开头、完了的面板跟着换 */
+  const watch = companyWatch(k, match);
   const wind = (out: THREE.Vector3) => { const w = U.uWind.value; out.set(w.x, 0, w.y); if (out.lengthSq() < 1e-6) out.set(1, 0, 0); out.normalize(); return 0.8 + 14 * k.atmos.wind; };
   const windV = V();
-  const windWord = () => { const s = wind(windV); return `风自${windFrom(windV.x, windV.z)}来${s < 1.6 ? '，很轻' : s < 3 ? '' : '，有点急'}`; };
+  const windWord = () => { const s = wind(windV); return `风自${windFrom(windV.x, windV.z)}来${s < 1.6 ? '，甚轻' : s < 3 ? '' : '，颇急'}`; };
   const right = V(-1, 0, 0);
   /** 侯面上 (u, v) 那一点在世界的哪里（u 往右、v 往上，从射位看） */
   const onTarget = (u: number, v: number, out = V()) => out.set(C.x + right.x * u, C.y + v, C.z + right.z * u);
 
   const keysAim = [{ key: '方向键', label: '瞄' }, { key: '空格', label: '按住引弓，松手发' }];
-  const method = () => (kb ? '方向键把墨点挪到鹄上（正中的朱圆），按住空格引弓，弓满了松手' : '拖动画面把墨点挪到鹄上（正中的朱圆），按住「引」，弓满了松手');
+  const method = () => (kb ? '方向键把墨点移到正中朱圆，按住空格引弓，弓满松手' : '拖动画面，把墨点移到正中朱圆；按住「引」，弓满松手');
   const tags = () => {
     const out: Array<Record<string, unknown>> = [];
     if (lastTag) out.push({ id: 'hit', text: lastTag.text, sub: lastTag.sub || undefined, x: lastTag.x, y: lastTag.y, z: lastTag.z, kind: 'hot' });
@@ -117,7 +125,7 @@ export function create(k: Anlewo): Act | null {
   const myCount = () => rings[me].length;
   const turnHint = () => {
     if (phase === 'ready') return fb || (myCount() === 0 ? method() : `${windWord()}。${method()}`);
-    if (phase === 'draw') return holdT > 3.2 ? '臂酸了，墨点晃得厉害——松手吧' : draw < 0.92 ? '引……' : '弓满了，墨点晃到鹄上就松手';
+    if (phase === 'draw') return holdT > 3.2 ? '臂酸了，墨点乱晃，快松手' : draw < 0.92 ? '引……' : '弓已满，墨点晃到鹄上便松手';
     if (phase === 'npc') return `${foeName()}引弓`;
     if (phase === 'wait') return `等${foeName()}发箭`;
     return fb;
@@ -136,6 +144,7 @@ export function create(k: Anlewo): Act | null {
     if (partner) return;
     const o = 1 - me as 0 | 1, m = markPos(o);
     const who = pickWho(k, ARCHERS, C.x, RANGE.marks[0].z);
+    lastFoe = who.name;
     // 从射位北边几步走过来
     const from = walkIn ? { x: m.x + 3.5, z: m.z - 4.5, yaw: Math.PI } : { x: m.x, z: m.z, yaw: faceYaw(o) };
     partner = new Partner(k, who, from);
@@ -158,17 +167,31 @@ export function create(k: Anlewo): Act | null {
   // —— 一轮怎么走 ——
   const resetArrows = () => { for (const a of A) { a.s = 'rack'; a.shot = null; a.hit = null; a.t = 0; } };
   const arrowOf = (who: 0 | 1, k2: number) => who * ARROWS + k2;
+  const waiting = () => (match.out ? `已邀${match.label(match.out.to)}，静候回音。` : '');
   const intro = () => {
-    phase = 'intro'; t = 0;
-    const others = match.cur ? [] : [...inboxChoices(match, '同射'), ...inviteChoices(match, '同射')];
-    const waiting = match.out ? `已邀${match.label(match.out.to)}，等他应。` : '';
+    phase = 'intro'; t = 0; watch.mark();
+    const folk = offerNow(k) === 'folk';
+    const others = match.cur ? [] : companyChoices(match, '同射');
+    const rule = `侯张在二十步外，正中朱圆便是鹄。四矢一轮，${folk ? `与${partner?.name ?? '村里的后生'}` : '两人'}轮流发箭：中鹄三筹，中正二筹，中侯一筹。`;
     set({
       kind: 'archery', title: '射箭',
-      text: `侯张在二十步外，鹄是正中那一圆朱。四矢一轮，与${partner?.name ?? '村里的后生'}轮着射：中鹄三筹，中正二筹，中侯一筹。${waiting}`,
-      choices: [{ id: 'go', label: '开射', main: !match.inbox }, ...others, { id: 'done', label: '罢' }],
+      // 天黑了没有村里人陪：只能邀同游的人（没有「开射」）
+      text: folk ? `${rule}${waiting()}` : `${rule}\n${waiting() || nightLine(match, '射箭')}`,
+      choices: [...(folk ? [{ id: 'go', label: '开射', main: !match.inbox }] : []), ...others, { id: 'done', label: '罢' }],
     });
   };
+  /** 天黑了：陪射的人收了弓回家去（正射着的不管，射完再说） */
+  const sendHome = () => { if (partner && !match.cur && offerNow(k) !== 'folk') { k.note(`天黑了，${partner.name}收弓回家去了`); dropPartner(); } };
+  /** 开头、完了的面板照此刻重排（谁可以邀、谁邀着自己、天黑天亮变了） */
+  const refresh = () => {
+    if (phase !== 'intro' && phase !== 'end') return;
+    sendHome();
+    if (phase === 'end') { endView(); return; }
+    if (!match.cur && !match.inbox && offerNow(k) === 'folk') ensurePartner(true);
+    intro();
+  };
   const freshRound = (s: number) => {
+    gone = '';
     seed = s; n = 0; score[0] = score[1] = 0; rings[0] = []; rings[1] = []; fb = ''; lastTag = null; marks.length = 0;
     // 开头那一段话、几枚签收起来（射的时候只留提示、表与大键）
     set({ kind: 'archery', title: '射箭', count: 0, total: ARROWS });
@@ -212,7 +235,7 @@ export function create(k: Anlewo): Act | null {
     if (match.cur) match.send(OP_SHOT, n, ...shotInts(shot), r);
     // 说这一箭
     fb = '';
-    if (draw < 0.9) fb = '没引满就发了，箭落得低。';
+    if (draw < 0.9) fb = '弓未引满便发，箭落得低。';
   };
   const fly = (a: Arr, shot: Shot, r: number) => {
     a.s = 'fly'; a.shot = shot; a.t = 0; a.hit = null;
@@ -240,37 +263,61 @@ export function create(k: Anlewo): Act | null {
       if (x) where = `${Math.abs(x.u) > HOU.hw ? (x.u > 0 ? '偏右' : '偏左') : ''}${Math.abs(x.v) > HOU.hh ? (x.v > 0 ? '偏高' : '偏低') : ''}`;
     }
     if (mine) {
-      const fix = where ? `${where}了：墨点往${where.includes('右') ? '左' : where.includes('左') ? '右' : ''}${where.includes('高') ? '下' : where.includes('低') ? '上' : ''}挪一点` : '';
-      fb = r === 3 ? `中鹄！三筹。${windWord()}，照这样再来` : `${RING_NAME[r]}${r ? `，${cn(r)}筹` : ''}。${fb}${fix}${fix ? '。' : ''}${windWord()}`;
+      const fix = where ? `${where}了，墨点往${where.includes('右') ? '左' : where.includes('左') ? '右' : ''}${where.includes('高') ? '下' : where.includes('低') ? '上' : ''}挪些` : '';
+      fb = r === 3 ? `中鹄！三筹。${windWord()}，照此再发` : `${RING_NAME[r]}${r ? `，${cn(r)}筹` : ''}。${fb}${fix}${fix ? '。' : ''}${windWord()}`;
     } else fb = `${foeName()}${RING_NAME[r]}${r ? `，${cn(r)}筹` : ''}`;
     phase = 'look'; t = 0; lookLong = !!a.hit;
     if (a.hit) { peek(onTarget(a.hit.u, a.hit.v)); marks.push(onTarget(a.hit.u, a.hit.v).addScaledVector(V(0, 0, -1), 0.02)); }
     view(true);
   };
   let againLater: number | null = null;
+  /** 这一轮的结果（已经记过账，面板重排时照着写，不再记一遍） */
+  let result: { text: string; done: boolean; brief?: boolean } | null = null;
+  const endView = () => {
+    if (!result) return;
+    watch.mark();
+    const again = !!match.cur || offerNow(k) === 'folk', others = match.cur ? [] : companyChoices(match, '同射');
+    set({
+      kind: 'archery', title: '射箭', count: myCount(), total: ARROWS, done: result.done,
+      text: [result.text, again ? '' : waiting() || nightLine(match, '射箭', result.brief)].filter(Boolean).join('\n'),
+      tags: tags(),
+      choices: [...others.filter((c) => !c.id.startsWith('inv:')), ...(again ? [{ id: 'again', label: '再射一轮', main: !match.inbox }] : []), ...others.filter((c) => c.id.startsWith('inv:')), { id: 'done', label: '罢' }],
+    });
+  };
+  /** 夜里对面走了，没有人接：这一轮就到这里。自己四矢都射完了的照样上榜，没射满的不记 */
+  const stopRound = () => {
+    const who = gone, n0 = myCount(), mine = score[me], full = n0 >= ARROWS;
+    gone = ''; npc = null; draw = 0; phase = 'end'; t = 0;
+    for (const a of A) if (a.s === 'hand') a.s = 'rack';
+    let line = n0 ? `你射了${cn(n0)}矢，得${cn(mine)}筹；四矢未满，不上榜。` : '';
+    if (full) {
+      const rep = report(k, 'archery', mine);
+      k.log({ kind: 'play', text: `射箭，四矢${cn(mine)}筹` });
+      line = `你四矢射毕，共${cn(mine)}筹，照样上榜：${rankText(rep.rank)}。`;
+    }
+    result = { done: full && mine > 0, brief: true, text: `${who}。夜里无人接射，这一轮到此为止。${line}` };
+    endView();
+  };
   const endRound = () => {
-    phase = 'end';
+    phase = 'end'; gone = '';
     if (againLater != null && match.cur) { const add = againLater; againLater = null; window.setTimeout(() => { if (phase === 'end' && match.cur) freshRound(match.seed + add); }, 2200); }
     const mine = score[me], theirs = score[1 - me], foe = foeName();
     const rep = report(k, 'archery', mine);
     const kinds = [3, 2, 1, 0].map((r) => [r, rings[me].filter((x) => x === r).length]).filter(([, c]) => c > 0).map(([r, c]) => `${RING_NAME[r]}${cn(c)}`).join('、');
-    const verdict = mine > theirs ? `${foe}不胜，举觯自饮。` : mine < theirs ? '你不胜，举觯自饮。' : '两边一样多，相揖而退。';
+    const verdict = mine > theirs ? `${foe}不胜，举觯自饮。` : mine < theirs ? '你不胜，举觯自饮。' : '筹数相当，相揖而退。';
     k.log({ kind: 'play', text: `射箭，四矢${cn(mine)}筹` });
-    set({
-      kind: 'archery', title: '射箭', count: ARROWS, total: ARROWS, done: mine > 0,
-      text: `你四矢：${kinds}，共${cn(mine)}筹；${foe}${cn(theirs)}筹。${verdict}\n${rep.best && rep.prev != null ? '比以往都多。' : ''}${rankText(rep.rank)}。`,
-      tags: tags(),
-      choices: [{ id: 'again', label: '再射一轮', main: true }, ...(match.cur ? [] : inviteChoices(match, '同射')), { id: 'done', label: '罢' }],
-    });
+    result = { done: mine > 0, text: `你四矢：${kinds}，共${cn(mine)}筹；${foe}${cn(theirs)}筹。${verdict}\n${rep.best && rep.prev != null ? '胜过往日。' : ''}${rankText(rep.rank)}。` };
+    sendHome();
+    endView();
   };
 
   // —— 同游 ——
   const startMatch = (_peer: number, side: 0 | 1) => {
     dropPartner();
-    me = side;
+    me = side; lastFoe = match.label(match.peer);
     const s = spotOf(me), p = k.player;
     if (k.act === act) { p.settleAt(s.x, s.z); p.faceTo = s.yaw; camAt = -1; camTo(0); }
-    k.note(`与${match.label(match.peer)}同射：${me === 0 ? '你是上射，先发' : '他是上射，先发'}`, 'net');
+    k.note(`与${match.label(match.peer)}同射，${me === 0 ? '你是上射，先发' : '你是下射，后发'}`, 'net');
     freshRound(match.seed);
   };
   const onMsg = (op: number, d: number[]) => {
@@ -290,12 +337,16 @@ export function create(k: Anlewo): Act | null {
     const words: Record<string, string> = { left: `${label}走了`, quit: `${label}不射了`, timeout: `${label}久不应`, declined: `${label}谢绝了`, busy: `${label}正忙` };
     k.note(words[why] ?? `${label}走了`, 'net');
     if (k.act !== act) return;
+    // 谢绝了、正忙：只是那一封邀请作罢，这边照旧
+    if (why === 'declined' || why === 'busy') { refresh(); return; }
     if (phase === 'wait' || phase === 'fly' || phase === 'look' || phase === 'ready' || phase === 'draw') {
+      // 夜里没有村里人来接：正在飞的那一箭等它落定，这一轮就到这里
+      if (offerNow(k) !== 'folk') { gone = words[why] ?? `${label}走了`; if (phase !== 'fly' && phase !== 'look') stopRound(); return; }
       // 村里的后生接过弓，替他射完这一轮
       ensurePartner(true);
-      k.note(`${partner?.name}接过弓：「我替他射完」`);
+      k.note(`${partner?.name}接过弓：「剩下的，我来射」`);
       if (phase === 'wait') { phase = 'npc'; planNpc(); view(true); }
-    } else if (phase === 'intro' || phase === 'end') intro();
+    } else refresh();
   };
 
   // —— 镜头：在射的那个人右肩后头，顺着箭看过去（换人射时缓缓挪过去） ——
@@ -315,7 +366,9 @@ export function create(k: Anlewo): Act | null {
     camAt = -1;
   };
 
-  const act: Act = {
+  const act: Act & { on(): boolean } = {
+    // 天黑了、园里又没有别人：不出（有人邀着自己时照样出，好应邀）
+    on: () => k.act === act || !!match.inbox || offerNow(k) !== 'none',
     id: 'archery', name: '射箭', anchor: V(RANGE.rack.x, markY(0) + 1.1, RANGE.rack.z), radius: 3.2, state, noZoom: true,
     // 另一个射位上已经站着人了（同游的人正在这里射），就站到空着的那一个上
     get spot() {
@@ -331,7 +384,8 @@ export function create(k: Anlewo): Act | null {
       p.av.setHands('free');
       bows[0].visible = true;
       camAt = -1; camTo(me, 1.4);
-      if (!match.inbox) ensurePartner(true);
+      gone = ''; result = null;
+      if (!match.inbox && offerNow(k) === 'folk') ensurePartner(true);
       // 有人邀着：先说清楚，应不应由他点
       intro();
       window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKey); window.addEventListener('blur', onBlur);
@@ -344,7 +398,7 @@ export function create(k: Anlewo): Act | null {
       const av = k.player.av; av.reach('L', null); av.reach('R', null); av.lookAt(null); av.twist = 0;
       dropPartner();
       bows[0].visible = false;
-      phase = 'off'; lastTag = null;
+      phase = 'off'; lastTag = null; gone = ''; result = null;
       resetArrows(); arrowMesh.visible = false;
       setStatic(k, 'range', 'range', rangeGeo(true));
       dots.clear(); dots.commit();
@@ -352,6 +406,7 @@ export function create(k: Anlewo): Act | null {
     },
     update(dt) {
       t += dt; flush();
+      if ((phase === 'intro' || phase === 'end') && watch.step(dt)) refresh();
       const av = k.player.av, p = markPos(me);
       keep.set(0, p.x, p.z, 0.7);
       // 射着的时候：箭道上留出来（侯与射位之间）
@@ -366,7 +421,7 @@ export function create(k: Anlewo): Act | null {
         if (phase === 'draw') { holdT += dt; draw = Math.min(1, draw + dt / 1.05); }
         view(phase === 'draw');
       } else if (phase === 'look') {
-        if (t > (lookLong ? 1.9 : 1.2)) { n++; camAt = -1; nextShot(); }
+        if (t > (lookLong ? 1.9 : 1.2)) { n++; camAt = -1; if (gone && n < ARROWS * 2) stopRound(); else nextShot(); }
       } else if (phase === 'wait') {
         waitT += dt;
         if (waitT > 45 && match.cur) { const label = match.label(match.peer); match.leave(); endMatch('timeout', label); }
@@ -388,13 +443,16 @@ export function create(k: Anlewo): Act | null {
       if (c === 'draw') {
         if (arg === 'down' && phase === 'ready') { phase = 'draw'; draw = 0; holdT = 0; view(true); }
         else if (arg === 'up' && phase === 'draw') release();
-      } else if (c === 'go' && (phase === 'intro')) { match.cancel(); ensurePartner(true); freshRound(hash(Date.now() & 0xffff, 1)); }
-      else if (c === 'again' && phase === 'end') {
+      } else if (c === 'go' && phase === 'intro') {
+        if (offerNow(k) !== 'folk') { refresh(); return; }
+        match.cancel(); ensurePartner(true); freshRound(hash(Date.now() & 0xffff, 1));
+      } else if (c === 'again' && phase === 'end') {
         if (match.cur) { const add = 1 + (Date.now() % 997); match.send(OP_AGAIN, add); freshRound(match.seed + add); }
-        else { ensurePartner(true); freshRound(hash(Date.now() & 0xffff, 2)); }
+        else if (offerNow(k) === 'folk') { ensurePartner(true); freshRound(hash(Date.now() & 0xffff, 2)); }
+        else refresh();
       } else if (c === 'accept') { match.accept(); }
-      else if (c === 'decline') { match.decline(); intro(); }
-      else if (c.startsWith('inv:')) { const id = Number(c.slice(4)); if (match.invite(id)) { k.note(`邀${match.label(id)}同射，等他应`, 'net'); if (phase === 'intro') intro(); else if (phase === 'end') endRound(); } }
+      else if (c === 'decline') { match.decline(); refresh(); }
+      else if (c.startsWith('inv:')) { const id = Number(c.slice(4)); if (match.invite(id)) { k.note(`已邀${match.label(id)}同射，静候回音`, 'net'); refresh(); } }
       else if (c === 'aim' && Array.isArray(arg)) { aimU = clamp(aimU + Number(arg[0]), -1.6, 1.6); aimV = clamp(aimV + Number(arg[1]), -1.2, 1.4); }
       else if (c === 'done') k.exitAct();
     },

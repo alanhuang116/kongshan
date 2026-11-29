@@ -29,7 +29,7 @@ import { STEP_SHOTS } from './steps';
 import { STUDY_SHOTS } from './study';
 import { THING_SHOTS } from './things';
 import type { Shot } from './types';
-import { pick, rand } from './util';
+import { pick, rand, sinT } from './util';
 import { VILLAGE_SHOTS } from './village';
 
 type Fn = (v: Voice) => number;
@@ -191,14 +191,11 @@ const LEGACY_SHOTS: Pick<Record<Shot, Fn>, 'bell' | 'qing' | 'yinqing' | 'muyu' 
   sticks(v) {
     const vel = v.vel, sr = v.ctx.sampleRate, n = Math.round(8 + 14 * vel), span = 0.16 + 0.14 * vel, a = 0.24 * (0.4 + 0.8 * vel);
     // 一二十支签各响一下：直接算进一段波形里（摇得快时省下几百个节点）
-    const len = Math.floor(sr * (span + 0.06)), b = v.ctx.createBuffer(1, len, sr), d = b.getChannelData(0), TAU = Math.PI * 2;
+    const len = Math.floor(sr * (span + 0.06)), b = v.ctx.createBuffer(1, len, sr), d = b.getChannelData(0);
     for (let i = 0; i < n; i++) {
       const at = Math.floor(sr * span * Math.pow(Math.random(), 0.8)), f = rand(1300, 3600) * v.pitch, g = a * rand(0.3, 1), t60 = rand(0.012, 0.03);
-      const m = Math.min(len - at, Math.floor(sr * t60 * 1.3)), k = 6.91 / (t60 * sr), w1 = (TAU * f) / sr, w2 = w1 * 2.6;
-      for (let j = 0; j < m; j++) {
-        const e1 = Math.exp(-k * j);
-        d[at + j] += g * Math.min(1, j / 12) * (e1 * Math.sin(w1 * j) + 0.35 * e1 * e1 * Math.sin(w2 * j));
-      }
+      const m = Math.min(len - at, Math.floor(sr * t60 * 1.3)), kk = Math.exp(-6.91 / (t60 * sr)), w1 = f / sr, w2 = w1 * 2.6;
+      for (let j = 0, e1 = 1; j < m; j++, e1 *= kk) d[at + j] += g * (j < 12 ? j / 12 : 1) * (e1 * sinT(w1 * j) + 0.35 * e1 * e1 * sinT(w2 * j));
     }
     const s = v.ctx.createBufferSource();
     s.buffer = b;

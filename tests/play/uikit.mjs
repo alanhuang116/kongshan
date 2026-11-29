@@ -1,7 +1,7 @@
 // 带界面的检查用的小工具：开浏览器、开一页、等画好、截图、看有没有出界的元素、收集报错（flow.mjs、ui.mjs 用）；
 // 往做着的事里塞一份假的 state 看小器物（fakeAct）；一屏界面的通盘检查（fit：出界、截断、压在安全区里、键太小、字与底的对比）。
 import { chromium } from 'playwright-core';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const BASE = process.env.KS_URL ?? 'http://localhost:3801/';
@@ -98,6 +98,48 @@ export async function overflow(page, label, sel = '.hud *, .act *, .sheet *, .ti
   if (bad.length) console.log(`  ! ${label} 有出界的元素：${bad.join(' | ')}`);
   return bad;
 }
+/** 画里的签怎么摆（从 src/app/Hud.tsx 里读那几个数）：「该出的签出了没有」照它算，不另抄一份，那边改了这边跟着变 */
+export function markRules() {
+  const s = readFileSync(join(import.meta.dirname, '..', '..', 'src', 'app', 'Hud.tsx'), 'utf8');
+  const num = (k) => { const m = new RegExp(`\\b${k} = (\\d+)`).exec(s); if (!m) throw new Error(`Hud.tsx 里没有 ${k}（签的摆法改了，markRules 跟着改）`); return Number(m[1]); };
+  const clear = /const KEEP_CLEAR = '([^']+)'/.exec(s)?.[1];
+  if (!clear) throw new Error('Hud.tsx 里没有 KEEP_CLEAR（签的摆法改了，markRules 跟着改）');
+  return { STEM: num('STEM'), LIFT: num('LIFT'), APART: num('APART'), KEY_UP: num('KEY_UP'), KEY_DOWN: num('KEY_DOWN'), clear };
+}
+/**
+ * 在页面里跑（page.evaluate(markState, [id, markRules()])）：一枚签此刻——
+ *   出了：shown，点下去最上面的是不是它（tap）、在哪（x、y）、多大（w、h）；
+ *   没出：should 是该不该出——那一点在画面里、不压在界面底下，从那一点往上 LIFT 之内放得下（不压着界面与已经出了的键）就该出；why 是不该出的缘由，
+ *         该出而没出的，连几枚签此刻在哪一并带回来（marks、keys），好报给摆签的人看。
+ */
+export const markState = ([id, R]) => {
+  const k = window.__ks, all = [...document.querySelectorAll('.mk')], m = k.markers.find((q) => q.id === id), el = all.find((e) => e.dataset.id === id);
+  if (!m || !el) return { shown: false, should: false, why: '没有这枚签' };
+  const r = el.getBoundingClientRect();
+  if (el.classList.contains('is-on')) {
+    const x = r.left + r.width / 2, y = r.top + r.height / 2, top = document.elementFromPoint(x, y), tap = !!top && (top === el || el.contains(top));
+    return { shown: true, tap, x, y, w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10, near: m.near, over: tap ? '' : String(top?.className?.baseVal ?? top?.className ?? top?.tagName).slice(0, 40) };
+  }
+  const no = (why) => ({ shown: false, should: false, why, near: m.near, d: Math.round(m.dist * 10) / 10 });
+  if (!m.visible) return no('那一点不在画面里，或此刻不出');
+  if (k.nav.pitch < -0.3) return no('抬着头看天');
+  const W = innerWidth, H = innerHeight;
+  if (m.x < 0 || m.x > W || m.y < 0 || m.y > H) return no('那一点在画面外');
+  const hit = (list, x0, x1, y0, y1) => list.some((p) => x0 < p[1] && x1 > p[0] && y0 < p[3] && y1 > p[2]);
+  const hud = [];
+  for (const n of document.querySelectorAll(R.clear)) { const q = n.getBoundingClientRect(); if (q.width < 2 || q.height < 2 || getComputedStyle(n).opacity === '0') continue; hud.push([q.left - 6, q.right + 6, q.top - 6, q.bottom + 6]); }
+  if (hit(hud, m.x - 6, m.x + 6, m.y - 6, m.y + 4)) return no('那一点压在界面底下');
+  const keys = all.filter((e) => e !== el && e.classList.contains('is-on')).map((e) => { const q = e.getBoundingClientRect(); return { id: e.dataset.id, box: [q.left, q.top, q.right, q.bottom].map(Math.round), pad: [q.left - 6, q.right + 6, q.top, q.bottom] }; });
+  const ww = el.offsetWidth + (m.near ? 46 : 0), half = ww / 2 + 8, cx = Math.max(half, Math.min(W - half, m.x)), x0 = cx - ww / 2 - 6, x1 = cx + ww / 2 + 6, taken = [...hud, ...keys.map((q) => q.pad)];
+  // （挪上去的与下面那枚隔开 APART；差一像素就到头的不算，免得为取整报错）
+  for (let u = 0; u < R.LIFT - 1; u++) {
+    const by = m.y - R.STEM - u;
+    if (by - R.KEY_UP < 6) break;
+    if (hit(taken, x0, x1, by - R.KEY_UP, by + R.KEY_DOWN + (u ? R.APART : 0))) continue;
+    return { shown: false, should: true, why: `往上 ${u} 像素就放得下`, near: m.near, d: Math.round(m.dist * 10) / 10, marks: k.markers.filter((q) => q.visible).map((q) => ({ id: q.id, x: Math.round(q.x), y: Math.round(q.y), d: Math.round(q.dist * 10) / 10, near: q.near })), keys: keys.map((q) => `${q.id} [${q.box.join(',')}]`) };
+  }
+  return no('四周都被键与界面占着');
+};
 export function report(name, logs) { const u = [...new Set(logs)]; console.log(`— ${name}${u.length ? '\n' + u.slice(0, 10).join('\n') : ''}`); }
 
 /**

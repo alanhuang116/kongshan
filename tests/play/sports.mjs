@@ -1,7 +1,8 @@
 // 四样比试，一个人玩（陪的是村里人）：射箭、蹴鞠、斗鸡、骑驴（白天）与骑牛（夜里牛在棚里）。
 // 每一样：从几步外走过去 → 玩完一轮（用界面会发的那些指令：按下 / 松开、点签、点地面）→ 成绩报上了榜（board 的 best 与 log）→
 // 退出以后人站起来、能走、身子回到场景里、镜头回到身后 → 这一路没有报错。骑的另看：牲口换出来、人坐在背上、下来以后它自己走回去换回村里那一头。
-// 用法：KS_URL=http://localhost:3831/world.html node tests/play/sports.mjs [archery,cuju,cock,donkey,ox] [--shots]
+// 夜里（一个人）：射箭、蹴鞠、斗鸡都不出，天色在界上来回变签也不闪；正玩着天黑了玩完为止、照样记，完了陪的人回家、没有「再来」；天亮了又有人陪。
+// 用法：KS_URL=http://localhost:3831/world.html node tests/play/sports.mjs [archery,cuju,cock,donkey,ox,night] [--shots]
 import { launch, open, dir, Report } from './lib.mjs';
 import { join } from 'node:path';
 
@@ -64,7 +65,7 @@ const GAMES = [
       const tm = setInterval(() => {
         const g = G.cuju;
         if (stop || g.phase !== 'play' || g.to !== g.me || g.seq === done) return;
-        if (g.t >= g.hitT - 0.03) { done = g.seq; kicked++; k.cmd('kick', 'down'); }
+        if (g.t >= g.hitT - g.lead) { done = g.seq; kicked++; k.cmd('kick', 'down'); }
       }, 8);
       await until(() => G.cuju.rally >= 12 || G.cuju.phase === 'dropped', 60000);
       stop = true;
@@ -234,6 +235,92 @@ for (const G of GAMES) {
   }
   const errs = logs.filter(mine);
   R.ok(`${G.id}：这一路没有报错`, errs.length === 0, errs.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+// ———— 夜里（一个人） ————
+if (!only || only.includes('night')) {
+  const { page, ctx, logs } = await open(browser, { s: 'village', t: '10', season: 'spring', flow: '0', ui: '0' }, { w: 1280, h: 800 });
+  const IDS = ['archery', 'cuju', 'cock'];
+  const on = () => page.evaluate((ids) => ids.map((id) => window.__ks.acts[id].on()), IDS);
+  const hour = (h) => page.evaluate(async (h) => { const k = window.__ks; k.timeMode = h; k.atmos.setHour(h, true); await new Promise((r) => setTimeout(r, 200)); return +k.atmos.night.toFixed(2); }, h);
+  const st = (key) => page.evaluate((key) => ({ act: window.__ks.act?.id ?? null, text: window.__ks.act?.state?.text ?? '', ids: (window.__ks.act?.state?.choices ?? []).map((c) => c.id), g: JSON.parse(JSON.stringify(window.__games[key] ?? null)) }), key);
+  R.ok('夜里：白天三样都有', (await on()).every(Boolean));
+  // 春天日落 18.2 点：天色在界上来回变，只收一回
+  let flips = 0, last = true;
+  for (const h of [18.6, 18.95, 19.05, 18.95, 19.05, 18.95, 19.3]) { await hour(h); const v = (await on())[0]; if (v !== last) flips++; last = v; }
+  R.ok('夜里：天色在界上来回变，签只收一回（不闪）', flips === 1 && !last, `${flips} 回`);
+  R.ok('夜里：一个人，三样都不出；骑牛照旧看牛在不在', (await on()).every((v) => !v));
+  const marks = await page.evaluate(() => { const k = window.__ks; k.player.teleport(39, 36, 0); k.nav.snapBehind(); return new Promise((r) => setTimeout(() => r({ near: k.near?.id ?? null, shown: k.markers.filter((m) => m.visible).map((m) => m.id) }), 800)); });
+  R.ok('夜里：走到斗鸡场边也没有「斗鸡」的签', marks.near !== 'cock' && !marks.shown.includes('cock'), JSON.stringify(marks));
+  // 路上天黑了、从别处点进来：说清楚，只有「罢」，没有人陪
+  for (const [id, x, z] of [['archery', 113.5, 12], ['cuju', 8, 46], ['cock', 39, 36]]) {
+    await page.evaluate(([id, x, z]) => { const k = window.__ks; k.player.teleport(x, z, 0); k.enterAct(id, true); }, [id, x, z]);
+    await page.waitForTimeout(900);
+    await page.evaluate(() => window.__ks.cmd('go'));
+    await page.waitForTimeout(500);
+    const s = await st(id);
+    R.ok(`夜里：硬点「${id}」说得清、没有人陪、开不了`, s.act === id && /天黑了/.test(s.text) && /天明再来/.test(s.text) && s.ids.join() === 'done' && !s.g.partner && ['intro', 'hold'].includes(s.g.phase), `${s.ids} ${s.text.split('\n').pop()}`);
+    if (shots) await page.screenshot({ path: join(d, `night_${id}.png`) });
+    await page.evaluate(() => window.__ks.exitAct());
+    await page.waitForTimeout(1100);
+  }
+  // 天亮：日出前约二十分钟（5:40）起又有了；开头的面板上陪的人也来了
+  await hour(5.5);
+  const before = (await on())[0];
+  await hour(5.8);
+  R.ok('夜里：天亮了（日出前一会儿）三样又有了', !before && (await on()).every(Boolean));
+  // 开头的面板开着时天黑、天亮：陪的人回家、又来，「开射」跟着收、出
+  await hour(10);
+  await page.evaluate(() => { const k = window.__ks; k.player.teleport(113.5, 12, 0); k.enterAct('archery', true); });
+  await page.waitForTimeout(1500);
+  const d0 = await st('archery');
+  await hour(21); await page.waitForTimeout(1400);
+  const d1 = await st('archery');
+  await hour(10); await page.waitForTimeout(1400);
+  const d2 = await st('archery');
+  R.ok('夜里：开头的面板开着时天黑了，陪的人回家、「开射」收起；天亮了又来', d0.ids.includes('go') && !!d0.g.partner && !d1.ids.includes('go') && !d1.g.partner && /天黑了/.test(d1.text) && d2.ids.includes('go') && !!d2.g.partner, `${d0.g.partner} → ${d1.g.partner} → ${d2.g.partner}`);
+  await page.evaluate(() => window.__ks.exitAct());
+  await page.waitForTimeout(1200);
+  // 斗到一半天黑了：斗完为止、照样记；完了陪的人回家，没有「再斗一场」
+  await page.evaluate(() => { const k = window.__ks; k.player.teleport(39, 36, 0); k.enterAct('cock', true); });
+  await page.waitForTimeout(900);
+  await page.evaluate(() => window.__ks.cmd('go'));
+  await page.waitForFunction(() => window.__games.cock.phase === 'choose', null, { timeout: 20000 });
+  const n0 = await page.evaluate(() => window.__ks.mem.get('games', {}).cock?.n ?? 0);
+  await hour(21);
+  let mid = null;
+  for (let i = 0; i < 60; i++) {
+    const s = await st('cock');
+    if (s.g.phase === 'end') break;
+    if (s.g.phase === 'choose') { mid = mid ?? { partner: s.g.partner, on: (await on())[2] }; await page.evaluate(() => { const ch = (window.__ks.act?.state?.choices ?? []).filter((c) => /^m\d$/.test(c.id) && !c.off); window.__ks.cmd(ch[0].id); }); }
+    await page.waitForTimeout(500);
+  }
+  await page.waitForTimeout(400);
+  const e = await st('cock'), n1 = await page.evaluate(() => window.__ks.mem.get('games', {}).cock?.n ?? 0);
+  R.ok('夜里：正斗着天黑了，对面还在、斗完为止、照样记一场', !!mid?.partner && mid.on && e.g.phase === 'end' && e.g.result != null && n1 === n0 + 1, `${JSON.stringify(mid)} n ${n0} → ${n1}`);
+  R.ok('夜里：斗完了陪的人回家，没有「再斗一场」，说清楚', !e.g.partner && !e.ids.includes('again') && e.ids.includes('done') && /天黑了/.test(e.text), `${e.ids} ${e.text.replace(/\n/g, ' / ')}`);
+  if (shots) await page.screenshot({ path: join(d, 'night_cock_end.png') });
+  await page.evaluate(() => window.__ks.cmd('again'));
+  await page.waitForTimeout(600);
+  R.ok('夜里：硬点「再斗一场」也开不了', (await st('cock')).g.phase === 'end');
+  await page.evaluate(() => window.__ks.exitAct());
+  await page.waitForTimeout(1200);
+  R.ok('夜里：走开以后斗鸡的签也收了', !(await on())[2]);
+  // 蹴鞠：踢着天黑了，落地记一趟，完了没有「再踢一趟」
+  await hour(10);
+  await page.evaluate(() => { const k = window.__ks; k.player.teleport(8, 46, 0); k.enterAct('cuju', true); });
+  await page.waitForTimeout(900);
+  await page.evaluate(() => window.__ks.cmd('go'));
+  await page.waitForFunction(() => window.__games.cuju.phase === 'play', null, { timeout: 10000 });
+  await hour(21);
+  await page.waitForFunction(() => window.__games.cuju.phase === 'dropped', null, { timeout: 30000 });
+  await page.waitForTimeout(300);
+  const c = await st('cuju');
+  R.ok('夜里：蹴鞠落了地照样说这一趟几脚，陪的人回家，没有「再踢一趟」', /连踢/.test(c.text) && /天黑了/.test(c.text) && !c.ids.includes('again') && !c.g.partner, `${c.ids} ${c.text.replace(/\n/g, ' / ')}`);
+  await page.evaluate(() => window.__ks.exitAct());
+  const errs = logs.filter(mine);
+  R.ok('夜里：这一路没有报错', errs.length === 0, errs.slice(0, 3).join(' | '));
   await ctx.close();
 }
 

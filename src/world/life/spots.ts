@@ -177,8 +177,8 @@ export const WASH = (() => {
   return { x: W.x - 0.12, z: ze - 0.78, yaw: 0, /** 她膝下那块石板的面、水面 */ y: wy + 0.2, water: wy, /** 最下一块石板（搓洗、漂衣的地方） */ low: { z: ze + 0.1, y: wy + 0.05 }, way: [[W.x - 0.1, ze - 2.6]] as Array<[number, number]> };
 })();
 /**
- * 水碓（build/more.ts mill）：碓屋北、西两面是墙，朝溪的一面敞着却紧贴着水，东头横着水轮的长轴——
- * 人只能从东头贴着北墙（轴承桩与墙之间）进去。舂米人蹲在石臼的北边，面朝石臼（也就朝着溪）。
+ * 水碓（build/more.ts mill）：碓屋北面是墙（西北角往南拐一小段），朝溪、朝西敞着，东头横着水轮的长轴。
+ * 舂米人从东头贴着北墙（轴承桩与墙之间）进去，蹲在石臼的北边，面朝石臼（也就朝着溪）；行者从西面走进去，蹲在石臼西边（acts/farmYard.ts）。
  */
 export const MILL = (() => {
   const Mi = X.mill, st = streamAt(Mi.x, Mi.z), l = Math.hypot(st.tx, st.tz) || 1, tx = st.tx / l, tz = st.tz / l, sd = streamAt(Mi.x - tz, Mi.z + tx).d < st.d ? 1 : -1;

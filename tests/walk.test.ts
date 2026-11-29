@@ -1,6 +1,7 @@
 // 行走图：各处走得到；水里、墙里、菊圃里走不进；桥与踏石过得去。
 import { describe, expect, it } from 'vitest';
-import { PLACES, SITE, streamAt, streamZ } from '../src/world/site';
+import { mumLanes, mumSpots } from '../src/world/env/flora/field';
+import { FARM_OWN, PLACES, SITE, streamAt, streamZ } from '../src/world/site';
 import { BRIDGE_Y, HALL_Y, findPath, groundAt, placeAt, standable, waterDepth } from '../src/world/walk';
 
 describe('行走图', () => {
@@ -33,6 +34,25 @@ describe('行走图', () => {
     expect(standable(SITE.hall.w / 2 - 0.1, 0)).toBeNull();
     expect(standable((SITE.mums.x0 + SITE.mums.x1) / 2, (SITE.mums.z0 + SITE.mums.z1) / 2)).toBeNull();
     expect(standable(SITE.table.x, SITE.table.z)).toBeNull();
+  });
+  it('菜畦：当中那一片菜不踩；东西两条是行者自己种的，从外侧走得进去、顺着垄走得到头', () => {
+    const V = SITE.veg, [E, W] = FARM_OWN.slice(-2);
+    for (let z = V.z0 + 0.5; z < V.z1; z += 1) expect(standable((W.x1 + E.x0) / 2, z)).toBeNull();
+    for (const [x, out] of [[(E.x0 + E.x1) / 2, V.x1 + 1], [(W.x0 + W.x1) / 2, V.x0 - 1]]) {
+      for (let z = V.z0 + 0.6; z < V.z1 - 0.4; z += 0.5) expect(standable(x, z)).not.toBeNull();
+      // 从外侧走进来、再走到另一头：路上都不贴着当中那一片
+      const y = standable(out, V.z0 + 1.5)!, p = findPath(out, V.z0 + 1.5, y, x, V.z1 - 1);
+      expect(p).not.toBeNull();
+      expect(p![p!.length - 1][0]).toBeCloseTo(x, 1);
+    }
+  });
+  it('菊圃的行间：平时不踩；三道行间的中线离每一丛都够一个人走', () => {
+    const spots = mumSpots(SITE.mums), lanes = mumLanes(SITE.mums);
+    expect(spots.length).toBe(16);
+    expect(lanes.length).toBe(3);
+    for (const l of lanes) for (let x = SITE.mums.x0; x <= SITE.mums.x1; x += 0.1) {
+      for (const [cx, cz] of spots) expect(Math.hypot(cx - x, cz - l.z(x))).toBeGreaterThan(0.5);
+    }
   });
   it('过了界就没有地面', () => {
     expect(groundAt(SITE.bounds.x0 - 2, 40)).toBeNull();

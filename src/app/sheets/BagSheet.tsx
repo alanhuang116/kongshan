@@ -34,8 +34,8 @@ export default function BagSheet() {
             <path d="M54 28 C57 22 63 22 66 28" />
             <path d="M30 56 C46 62 74 62 90 56" className="bag-fold" />
           </svg>
-          <p>行囊还是空的。</p>
-          <p className="bag-empty-sub">田里收的、路上摘的、村里人送的，都放在这里；要送人、要下种，也从这里拿。</p>
+          <p>行囊尚空。</p>
+          <p className="bag-empty-sub">田里收的、路上摘的、村里人送的，都收在这里；送人、下种，也从这里取。</p>
         </div>
       ) : (
         groups.map((g) => (
@@ -57,7 +57,7 @@ export default function BagSheet() {
           </section>
         ))
       )}
-      <p className="sheet-note">东西多了带不下的，就不收了；放在这里的都记在这台设备上。头一回得到的东西，画面下方会说一句它的用处。</p>
+      <p className="sheet-note">带不下的，便不再收。所收之物都记在这台设备上；初次得来的，画面下方会说一句用处。</p>
     </Sheet>
   );
 }

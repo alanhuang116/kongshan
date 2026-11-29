@@ -21,7 +21,8 @@ const PLAN = [
   ['guan', 'pavilion', 'night', ['wait:2600', 'cmd:star', 'wait:8000', 'shot', 'tap', 'wait:600', 'shot', 'cmd:done']],
   ['nap', 'pavilion', '14', ['wait:9500', 'shot', 'cmd:written', 'wait:500', 'shot', 'cmd:done']],
   ['bagua', 'pavilion', 'day', ['wait:2600', 'shot', 'cmd:turn', 'wait:2400', 'shot', 'tap', 'wait:2400', 'tap', 'wait:2400', 'shot', 'tap', 'tap', 'tap', 'tap', 'tap', 'tap', 'wait:2000', 'shot', 'cmd:done']],
-  ['mums', 'yard', 'day', ['wait:1500', 'tapmum:15', 'wait:2200', 'shot', 'tapmum:12', 'wait:6000', 'shot', 'cmd:done']],
+  // 浇菊：先蹲下舀满（两秒多），点第三列第三行那一丛、再点它北边的一丛；末了从行间走出来才起身（细查在 mums.mjs）
+  ['mums', 'yard', 'day', ['wait:3000', 'tapmum:15', 'wait:6500', 'shot', 'tapmum:14', 'wait:6500', 'shot', 'cmd:done', 'wait:4200']],
   ['dipper', 'bridge', 'night', ['wait:2600', 'shot', 'cmd:done']],
   ['cart', 'yard', 'day', ['wait:2600', 'shot', 'cmd:done']],
   ['roadTea', 'bridge', 'day', ['wait:4200', 'shot', 'cmd:done']],

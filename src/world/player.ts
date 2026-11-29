@@ -29,6 +29,7 @@ const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math
 interface Goal {
   pts: Array<[number, number]>; i: number; r: number; then?: () => void; fail?: () => void; t: number; mark: number; d0: number;
   /** 终点；被挡住后让过、重新认过几回 */ x: number; z: number; tries: number;
+  /** 照给的几点走，不问挡不挡（goThru） */ thru?: boolean;
 }
 
 export class Player {
@@ -107,6 +108,17 @@ export class Player {
     const found = travel(this.pos.x, this.pos.z, this.ground, x, z, this.zone), pts: Array<[number, number]> = found?.length ? found : [[x, z]];
     const p0 = pts[0];
     this.goal = { pts, i: 0, r: o.r ?? 0.14, then: o.then, fail: o.fail, t: 0, mark: 0, d0: Math.hypot(p0[0] - this.pos.x, p0[1] - this.pos.z), x, z, tries: 0 };
+    this.faceTo = null; this.settle = null;
+  }
+  /**
+   * 照给的几点一路走过去：不找路、不问挡不挡（做一件事时在菊圃的行间这类平时不让进的窄处走，几点由那件事排好；脚是真的在走）。
+   * 到了终点调用 then；手一动（没锁着时）照样作罢
+   */
+  goThru(pts: Array<[number, number]>, then?: () => void, r = 0.06) {
+    if (!pts.length) { then?.(); return; }
+    this.goals++;
+    const p0 = pts[0], e = pts[pts.length - 1];
+    this.goal = { pts, i: 0, r, then, t: 0, mark: 0, d0: Math.hypot(p0[0] - this.pos.x, p0[1] - this.pos.z), x: e[0], z: e[1], tries: 0, thru: true };
     this.faceTo = null; this.settle = null;
   }
   /** 正走着的那条路（给调试与测试看） */
@@ -193,7 +205,7 @@ export class Player {
           mag = Math.min(1, Math.sqrt(vc * vc + 2 * DEC * 0.55 * Math.max(0, d - 0.2)) / gear);
         }
         // 走不动了（被挡着）：先往旁边让一步、重新认路（挡着的多半是会走动的——牛、狗、村里人），让过两回还不行才算走不到；走了太久也算
-        if (g.t - g.mark > 0.8) {
+        if (!g.thru && g.t - g.mark > 0.8) {
           if (g.d0 - d >= 0.1) { g.mark = g.t; g.d0 = d; }
           else if (g.tries < 2 && this.detour(g)) { g.tries++; g.mark = g.t; }
           else { this.goal = null; this.vel.set(0, 0); g.fail?.(); }
@@ -240,7 +252,8 @@ export class Player {
       if (d < 0.004 || s.t > 1.6) this.settle = null;
     } else if (sp > 0.03) {
       const px = this.pos.x, pz = this.pos.z;
-      const n = move({ x: px, y: this.ground, z: pz, zone: this.zone }, px + this.vel.x * dt, pz + this.vel.y * dt);
+      const tx = px + this.vel.x * dt, tz = pz + this.vel.y * dt;
+      const n = this.goal?.thru ? { x: tx, z: tz, y: groundAt(tx, tz, this.zone) ?? this.ground } : move({ x: px, y: this.ground, z: pz, zone: this.zone }, tx, tz);
       const moved = Math.hypot(n.x - px, n.z - pz);
       this.pos.x = n.x; this.pos.z = n.z; this.ground = n.y;
       this.speed += (moved / Math.max(dt, 1e-3) - this.speed) * Math.min(1, dt * 12);

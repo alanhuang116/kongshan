@@ -33,7 +33,7 @@ import { ground as groundOf } from '../site';
 
 // 农事这一路新添的东西
 defineItems([
-  { id: 'gu', name: '谷子', unit: '升', kind: 'crop', note: '打下来的谷粒，带着壳；到水碓上舂过才是小米。' },
+  { id: 'gu', name: '谷子', unit: '升', kind: 'crop', note: '打下的谷粒，还带着壳，到水碓上舂过便是小米。' },
 ]);
 
 export { FARM_SITE };

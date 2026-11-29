@@ -117,7 +117,9 @@ export class Partner {
         const s = Math.min(d, v * dt);
         this.pos.x += (dx / d) * s; this.pos.z += (dz / d) * s; sp = s / Math.max(dt, 1e-3);
       }
-    } else if (this.face != null) {
+    }
+    // 转身：站着时、迈那一小步时都转（走路时朝着走的方向）
+    if (this.face != null && !this.goal) {
       const off = wrapA(this.face - this.yaw);
       this.yaw = wrapA(this.yaw + Math.max(-dt * 5, Math.min(dt * 5, off)));
       if (Math.abs(off) < 0.01) this.face = null;

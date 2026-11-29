@@ -19,18 +19,18 @@ import Sheet from './Sheet';
 
 /** 每件事一句话：它是什么（地方另外写） */
 const LINES: Record<string, string> = {
-  couplet: '门上一副联，出门前读一读', book: '书案上摊着书，翻几页', qin: '抚一曲琴，望着院子', tea: '生火，煮一壶茶', wine: '自斟一杯，看天色慢慢暗下来',
-  couch: '榻上歪一会儿', scroll: '看墙上那幅先天图', mums: '院里的菊，浇一浇', broom: '扫一扫院里的落叶', cart: '推那辆小车出去走走', roadTea: '路边讨一碗茶',
-  guan: '亭上坐看云起', nap: '亭上打个盹', bagua: '转一转亭里的八卦盘', dipper: '晴夜里认一认北斗', stars: '抬头观星，点一处问它是什么', lantern: '天暗了，把灯点上',
-  chime: '檐下的风铃，听一听', kite: '起风了，放纸鸢', swing: '荡一回秋千', fishing: '溪边垂钓', skip: '水边打几个水漂', boat: '摇橹出去，在水上转转',
-  pitchpot: '投壶：拉开、松手，看投不投得中', snowman: '下雪了，堆一个雪人', hens: '撒一把谷喂鸡', eggs: '鸡窝里捡蛋', fishFeed: '池边喂鱼', dog: '摸摸门口的狗',
-  cat: '逗一逗猫', ducks: '把鸭子赶回去', ants: '蹲下来看蚂蚁搬家', oxHay: '给牛添一把草', henCatch: '把走散的母鸡抱回来',
+  couplet: '门上有联，出门前读一遍', book: '案上摊着书，翻几页', qin: '对着院子抚一曲', tea: '生火煮一壶茶', wine: '自斟一杯，看天色向晚',
+  couch: '榻上歪一会儿', scroll: '看墙上那幅先天图', mums: '给院里的菊浇水', broom: '院中落叶，扫一扫', cart: '去看看草棚下的小车', roadTea: '路边茶亭，讨碗茶喝',
+  guan: '亭上坐看云起', nap: '亭上打个盹', bagua: '亭中八卦盘，转一转', dipper: '夜里天晴，认认北斗', stars: '仰看星斗，点一颗问名', lantern: '天暗了，去掌灯',
+  chime: '听听檐下的风铃', kite: '起风了，放纸鸢', swing: '荡一回秋千', fishing: '溪边垂钓', skip: '水边打几个水漂', boat: '摇橹出去，水上转一圈',
+  pitchpot: '投壶，拉开松手，看中不中', snowman: '落雪了，堆个雪人', hens: '撒一把谷喂鸡', eggs: '鸡窝里捡蛋', fishFeed: '池边喂鱼', dog: '摸摸门口的狗',
+  cat: '逗逗猫', ducks: '赶鸭子回栏', ants: '蹲下看蚂蚁搬家', oxHay: '给牛添一把草', henCatch: '寻回走散的母鸡',
 };
 /** 田里、场上的活：一句话说它是什么 */
 const FARM: Record<string, string> = {
-  翻地: '田里翻地（翻过的地才好下种）', 下种: '翻过的地里下种', 浇水: '挑着水去浇地', 锄草: '苗间的草锄一锄', 挑麦: '割下的麦捆挑到场上', 取回: '把落在路上的担子挑回来',
-  挑起: '把放下的担子重新挑起来', 帮割: '麦田里帮着割麦', 打水: '井边、溪边打水（浇地用）', 摘桃: '桃熟了，摘几个', 采桑: '桑树上采桑叶', 打场: '场上打麦（连枷）',
-  扬场: '迎着风扬场，把糠扬走', 推磨: '推磨，把麦磨成面', 舂米: '舂米，把谷舂成米',
+  翻地: '翻地，翻好才能下种', 下种: '地已翻好，去下种', 浇水: '挑水浇地', 锄草: '锄去苗间的草', 挑麦: '把麦捆挑到场上', 取回: '挑回落在路上的担子',
+  挑起: '放下的担子，再挑起来', 帮割: '去麦田帮人割麦', 打水: '去井边、溪边打水，好浇地', 摘桃: '桃熟了，摘几个', 采桑: '到桑树下采桑叶', 打场: '在场上抡连枷打麦',
+  扬场: '趁风扬场，扬去麦糠', 推磨: '推磨，磨麦成面', 舂米: '到水碓，舂谷成米',
 };
 /** 一天里的几段：每段先提哪几件 */
 const BANDS: Array<{ name: string; to: number; ids: string[] }> = [
@@ -90,7 +90,7 @@ function favors(): Array<{ id: string; name: string; line: string; who: string }
 }
 
 /** 远近：不报米数，只说个大概 */
-const howFar = (d: number) => (d < 6 ? '就在跟前' : d < 25 ? '几步路' : d < 70 ? '要走一会儿' : '要走一阵');
+const howFar = (d: number) => (d < 6 ? '就在跟前' : d < 25 ? '几步路' : d < 70 ? '走片刻便到' : '要走上一程');
 function Row({ it, here }: { it: Item; here: boolean }) {
   return (
     <li className="today-row">
@@ -121,7 +121,7 @@ export default function TodaySheet() {
       <div className="today" data-testid="today">
         <section className="today-sec">
           <h4>此刻宜</h4>
-          {now.length ? <ul>{now.map((it) => <Row key={it.id} it={it} here={act === it.id} />)}</ul> : <p className="today-none">此刻没有合时的事。四处走走，走近有名字的东西就能做。</p>}
+          {now.length ? <ul>{now.map((it) => <Row key={it.id} it={it} here={act === it.id} />)}</ul> : <p className="today-none">眼下没有当令的事。信步走走，见有题名之处，近前便能做。</p>}
         </section>
         {farm.length > 0 && (
           <section className="today-sec">
@@ -139,17 +139,17 @@ export default function TodaySheet() {
                 </li>
               ))}
             </ul>
-          ) : <p className="today-none">手上没有托事。跟村里人说说话，熟了，他们会托你一些小事。</p>}
-          <p className="today-more"><button className="link" onClick={() => openSheet('folk')} data-testid="today-folk">村人簿：谁在哪里、跟谁熟</button></p>
+          ) : <p className="today-none">眼下无人相托。常与村里人说说话，熟了，自有小事相烦。</p>}
+          <p className="today-more"><button className="link" onClick={() => openSheet('folk')} data-testid="today-folk">村人簿：谁在何处、与谁相熟</button></p>
         </section>
         <section className="today-sec">
           <h4>慢慢来</h4>
           <ul className="today-grow">
-            <li><button className="link" onClick={() => openSheet('xiang')} data-testid="today-xiang">观象册</button><span>{found ? `已经观了${cn(found)}象` : '还没有观过象'}：做事、看景时，遇到合卦的情形会记下一象。</span></li>
-            <li><button className="link" onClick={() => openSheet('stars')}>星图</button><span>{stars ? `认得${cn(stars)}个星官` : '还没有认过星官'}：晴夜抬头，点天上一处。</span></li>
+            <li><button className="link" onClick={() => openSheet('xiang')} data-testid="today-xiang">观象册</button><span>{found ? `已观${cn(found)}象` : '尚未观象'}。做事看景时，遇上合卦的情形，便记下一象。</span></li>
+            <li><button className="link" onClick={() => openSheet('stars')}>星图</button><span>{stars ? `认得${cn(stars)}个星官` : '尚未认得星官'}。晴夜抬头，点天上一处便知。</span></li>
           </ul>
         </section>
-        <p className="today-foot"><button className="link" onClick={() => { openSheet(null); window.dispatchEvent(new Event('ks:guide')); }} data-testid="today-guide">再看一遍「初到」：怎么走、怎么做事</button></p>
+        <p className="today-foot"><button className="link" onClick={() => { openSheet(null); window.dispatchEvent(new Event('ks:guide')); }} data-testid="today-guide">重看「初到」：如何行走、做事</button></p>
       </div>
     </Sheet>
   );

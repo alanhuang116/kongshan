@@ -42,12 +42,16 @@
 .act-keys kbd { margin-right: 7px; }
 
 /* 一道表：一条凹槽，lo…hi 那一段标出来，指针是一枚小凸起；落在段里时指针添朱（夜里是金） */
+/* 有一道表的，板一样宽、表一样长：提示换字、这一刻有没有提示，都不许它跟着变（照着表掐时候的事，表忽长忽短就掐不准） */
+.act.has-meter .act-foot { box-sizing: border-box; width: min(380px, 100%); }
+.act.has-meter .act-foot .meter { width: 100%; }
 .meter { display: grid; grid-template-columns: auto minmax(120px, 1fr); align-items: center; gap: 12px; width: min(320px, 100%); }
 .meter:not(:has(.meter-label)) { grid-template-columns: minmax(120px, 1fr); }
 .meter-label { font-family: var(--kai); font-size: 13.5px; letter-spacing: 0.16em; color: var(--ink-2); white-space: nowrap; }
 .meter-track { position: relative; height: 12px; border-radius: 6px; background: linear-gradient(var(--ink-3), var(--ink-3)) 0 50% / 100% 1.5px no-repeat; box-shadow: none; }
 .meter-zone { position: absolute; top: 1px; bottom: 1px; border-radius: 50% / 45%; background: color-mix(in srgb, var(--mark) 26%, transparent); box-shadow: none; transition: left 0.3s var(--out), width 0.3s var(--out); }
-.meter-needle { position: absolute; left: 0; top: -5px; bottom: -5px; width: 0; pointer-events: none; transition: left 0.14s linear; }
+/* 一秒报二十来回，两回之间直着挪过去；再慢就落在真的后头了 */
+.meter-needle { position: absolute; left: 0; top: -5px; bottom: -5px; width: 0; pointer-events: none; transition: left 0.055s linear; }
 .meter-needle::before { content: ''; position: absolute; left: -1.75px; top: 0; bottom: 0; width: 3.5px; border-radius: 2px; background: var(--ink); border: 0; box-shadow: 0 0 0 2px var(--wash); transition: background-color 0.2s; }
 .meter.is-in .meter-needle::before { background: var(--mark); }
 
@@ -55,6 +59,8 @@
 .act-done { position: absolute; isolation: isolate; right: calc(var(--sar) + clamp(16px, 2.4vw, 30px)); bottom: calc(var(--sab) + clamp(18px, 3.6vh, 36px)); min-width: 52px; height: 52px; padding: 0 16px; border-radius: 26px; display: grid; place-items: center; pointer-events: auto; font-family: var(--kai); font-size: 16.5px; letter-spacing: 0.12em; text-indent: 0.12em; white-space: nowrap; color: var(--ink); background: radial-gradient(closest-side, var(--wash) 62%, color-mix(in srgb, var(--wash) 40%, transparent) 88%, transparent); border: 0; box-shadow: none; transition: transform 0.3s var(--out), color 0.25s, opacity 1.2s; }
 .act-done::before { content: ''; position: absolute; inset: -1px; z-index: -1; background: var(--ink-2); -webkit-mask: var(--m-ring) center / 100% 100% no-repeat; mask: var(--m-ring) center / 100% 100% no-repeat; transition: transform 0.5s var(--out), background-color 0.25s; pointer-events: none; }
 /* 做完了：墨环添朱（夜里是金），慢慢转——该收了 */
+/* 三个字的（歇一歇）：字小些，收进那一圈墨环里 */
+.act-done.is-long { padding: 0 4px; font-size: 13.5px; letter-spacing: 0; text-indent: 0; }
 .act-done.is-done { color: var(--mark); }
 .act-done.is-done::before { background: var(--mark); animation: ink-breathe 2.8s ease-in-out infinite; }
 .act.is-quiet .act-done { opacity: 0.6; }
@@ -195,6 +201,11 @@
 .panel-more { flex: none; display: inline-flex; align-items: center; justify-content: center; min-height: 32px; min-width: 44px; font-family: var(--kai); font-size: 13.5px; letter-spacing: 0.16em; color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 5px; transition: color 0.25s, text-decoration-color 0.25s; }
 @media (hover: hover) { .panel-more:hover { color: var(--ink-max); text-decoration-color: var(--ink-3); } }
 @media (pointer: coarse) { .panel-more { min-height: 44px; } }
+/* 只有几枚键的面板（触屏上边走边做的事）：窄窄一块，靠右，放不下就折行；不挡着人和要看的东西 */
+.panel.is-bare { width: auto; max-width: 100%; justify-self: end; }
+.panel.is-bare .panel-foot { padding: 8px 10px; max-height: none; overflow: visible; -webkit-mask-image: none; mask-image: none; }
+.panel.is-bare .choices { padding-top: 0; }
+.panel.is-bare .choices.is-row .panel-acts { flex-wrap: wrap; justify-content: flex-end; overflow: visible; padding: 0; margin: 0; }
 /* 签一行：不折行；放不下在这一行里横着滚；「做完了」接在末尾 */
 .choices.is-row .panel-acts { flex-wrap: nowrap; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; touch-action: pan-x; padding: 3px 2px 4px; margin: -3px -2px -4px; }
 .choices.is-row .panel-acts::-webkit-scrollbar { display: none; }
@@ -208,6 +219,7 @@
 @media (min-width: 600px) and (min-aspect-ratio: 23/20) {
   .act-main { display: contents; }
   .act-foot { position: absolute; left: 50%; bottom: calc(var(--sab) + clamp(24px, 5.6vh, 56px)); transform: translateX(-50%); animation-name: rise-x; max-width: min(560px, calc(100vw - 2 * var(--corner) - 64px)); }
+  .act.has-meter .act-foot { width: min(440px, calc(100vw - 2 * var(--corner) - 64px)); }
   .act.has-panel .act-foot { left: 36%; max-width: min(480px, 56vw); }
   .panel { position: absolute; right: calc(var(--sar) + clamp(24px, 5.6vw, 104px)); top: 50%; transform: translateY(-50%); width: min(clamp(360px, 28vw, 460px), 40vw); max-height: calc(100dvh - 40px - var(--sat) - var(--sab)); animation-name: panel-in; }
   /* 面板高得快顶到底时，右下那一枚别压着它：面板上下都让出那一枚的高 */
@@ -221,6 +233,10 @@
   .act-foot { bottom: calc(var(--sab) + 12px); padding: 8px 16px 9px; }
   /* 有面板时提示靠左下，宽度让开面板（面板在右，宽 min(380px, 44vw)） */
   .act.has-panel .act-foot { left: calc(var(--sal) + 14px); transform: none; animation-name: rise; max-width: calc(100vw - var(--sal) - var(--sar) - min(380px, 44vw) - var(--corner) - 28px - 34px); }
+  /* 做着还能走动的事：左下是摇杆、「疾」，提示让到它们右边；有面板时（面板在右）右边没地方了，提示让到摇杆上头 */
+  .act.is-free.is-touch:not(.has-panel) .act-foot, .act.is-free.is-touch.has-bare .act-foot { left: calc(var(--sal) + clamp(18px, 5vw, 44px) + 172px); transform: none; animation-name: rise; max-width: calc(100vw - var(--sal) - var(--sar) - clamp(18px, 5vw, 44px) - 172px - var(--corner) - 28px); }
+  .act.is-free.is-touch.has-panel:not(.has-bare) .act-foot { bottom: calc(var(--sab) + 14px + 108px + 14px); }
+  .act.has-bare .panel.is-bare { width: auto; max-width: min(300px, 40vw); right: calc(var(--sar) + 14px); }
   .act-done, .hold-base { right: calc(var(--sar) + 14px); bottom: calc(var(--sab) + 12px); }
   .act.has-hold .act-done { top: calc(var(--sat) + 12px); }
   .act-steps { max-height: 62vh; }
@@ -239,13 +255,18 @@
   /* 有大键时：提示靠左，大键在右，同一行 */
   .act.has-hold .act-main { justify-items: start; }
   .act.has-hold .act-foot { max-width: calc(100% - var(--hold) - 14px); min-height: var(--hold); justify-self: start; }
+  .act.has-hold.has-meter .act-foot { width: calc(100% - var(--hold) - 14px); }
+  .act.has-meter.is-free.is-touch .act-foot { width: 100%; }
   /* 面板底下没有提示、右下那一枚又在：给它留出一行 */
   .act.has-panel:not(.no-done):not(.has-foot):not(.has-hold) .panel { margin-bottom: 62px; }
   .act.has-panel.has-hold:not(.has-foot) .panel { margin-bottom: calc(var(--hold) + 6px); }
-  /* 做着还能走动的事（浇菊）：摇杆在左下，提示挪到它上面 */
-  .act.is-free.is-touch .act-main { bottom: calc(var(--sab) + clamp(22px, 6vh, 56px) + clamp(108px, 28vw, 132px) * 0.62 + 60px); }
-  .act.is-free.is-touch.has-hold .act-main { justify-items: center; }
-  .act.is-free.is-touch.has-hold .act-foot { max-width: 100%; justify-self: center; min-height: 52px; }
+  /* 做着还能走动的事（浇菊、扫院、赶鸭……）：左下是摇杆、它上头是「疾」，都得点得着。
+     只有提示的，让到它们右边、垫在右下那一枚（大键、「罢」）上头；有面板要读的，一整块挪到「疾」上头 */
+  .act.is-free.is-touch .act-main { left: calc(var(--sal) + clamp(18px, 5vw, 44px) + clamp(108px, 28vw, 132px) + 10px); right: calc(var(--sar) + 12px); bottom: calc(var(--sab) + 16px + var(--corner) + 10px); max-width: none; justify-items: end; }
+  .act.is-free.is-touch .act-foot, .act.is-free.is-touch.has-hold .act-foot { max-width: 100%; min-height: 0; justify-self: end; padding: 9px 14px 10px; }
+  .act.is-free.is-touch.has-panel:not(.is-compact):not(.has-bare) .act-main { left: calc(var(--sal) + 12px); bottom: calc(var(--sab) + clamp(22px, 6vh, 56px) + clamp(108px, 28vw, 132px) + 22px + 50px + 8px); justify-items: center; }
+  .act.is-free.is-touch.has-panel:not(.is-compact) .panel { margin-bottom: 0; max-height: min(44dvh, 380px); }
+  .act.is-free.is-touch.has-bare.no-done:not(.has-hold) .act-main { bottom: calc(var(--sab) + 16px); }
   .act-bar.is-bare { bottom: calc(var(--sab) + 40px); }
   .xiang-top .gua { width: 62px; }
   .xiang-name h4 { font-size: 40px; }

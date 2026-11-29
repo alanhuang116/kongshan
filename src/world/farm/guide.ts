@@ -168,7 +168,7 @@ export class Guide {
   private act(id: string): (Act & { on?(): boolean }) | null { return (this.k.acts[id] as Act & { on?(): boolean }) ?? null; }
   private floorDest(item: Load): Dest {
     const a = this.act('farm:thresh'), at = this.k.atmos;
-    const why = at.night > 0.72 ? '天黑了，场上看不清，明天再打；先放在场边' : at.w.rain > 0.45 ? '下着雨，场上打不了；先放在场边，雨住了再打' : null;
+    const why = at.night > 0.72 ? '天黑了，场上看不清。先搁在场边，明日再打' : at.w.rain > 0.45 ? '下着雨，场上打不得。先搁在场边，雨住再打' : null;
     return { key: 'floor', name: '晒场', act: 'farm:thresh', x: FLOOR.x, y: FLOOR.y, z: FLOOR.z, tx: a?.spot.x ?? FLOOR.x, tz: a?.spot.z ?? FLOOR.z + 2, verb: item === 'sheaf' ? '打场' : '打谷', why };
   }
   /** 水挑去哪一畦：此刻能浇（缺水）的那几畦里最近的；正去着的那一畦，别的要近出八米才换 */
@@ -188,20 +188,20 @@ export class Guide {
   /** 水没处浇：为什么 */
   private dryWhy(): string {
     const k = this.k;
-    if (k.season === 'winter') return '冬天地冻着，不用浇';
-    if (k.atmos.w.rain > 0.4) return '下着雨，地不用浇';
-    if (k.atmos.night > 0.62) return '天黑了，明天再浇';
-    return '地里这会儿都不缺水';
+    if (k.season === 'winter') return '冬天地冻，不必浇';
+    if (k.atmos.w.rain > 0.4) return '下着雨，不必浇';
+    if (k.atmos.night > 0.62) return '天黑了，明日再浇';
+    return '眼下地里都不缺水';
   }
   /** 一句话：挑起来那一刻面板上说的（照直线估个方向、步数） */
   tell(item: Load, n: number): string {
     const d = this.plan(item), p = this.k.player.pos;
-    if (!d) return `${what(item, n)}挑在肩上。${this.dryWhy()}，用不着就放下。`;
+    if (!d) return `${what(item, n)}挑在肩上。${this.dryWhy()}，用不着便放下。`;
     const dx = d.tx - p.x, dz = d.tz - p.z, m = Math.hypot(dx, dz);
     const way = m < 9 ? '就在跟前' : `往${compass(dx, dz)}，${stepsText(m * 1.15)}`;
     return d.key === 'floor'
-      ? `挑到晒场去${d.verb}（${way}），走到场上站住就打。${d.why ? d.why + '。' : ''}`
-      : `挑去浇${d.name}（${way}），走到畦边站住就浇。`;
+      ? `挑去${d.verb}，晒场${way}。到场上站住便打。${d.why ? d.why + '。' : ''}`
+      : `挑去浇${d.name}，地头${way}。到畦边站住便浇。`;
   }
 
   // —— 每帧（要算的隔一小会儿算一回；那一笔每帧跟着镜头转） ——
@@ -259,14 +259,14 @@ export class Guide {
 
   private say(ld: { item: Load; n: number }, d: Dest | null, a: ReturnType<typeof along> | null): CarryView {
     const k = this.k, p = k.player.pos, w = what(ld.item, ld.n);
-    if (!d) { const why = this.dryWhy(); return { item: ld.item, n: ld.n, what: w, title: `挑着${w}`, line: why, parts: [why], note: '用不着就放下', dest: null, heading: null, left: 0, at: false }; }
+    if (!d) { const why = this.dryWhy(); return { item: ld.item, n: ld.n, what: w, title: `挑着${w}`, line: why, parts: [why], note: '用不着便放下', dest: null, heading: null, left: 0, at: false }; }
     const title = d.key === 'floor' ? `挑到晒场去${d.verb}` : `挑去浇${d.name}`;
     const act = this.act(d.act), r = Math.min(act?.radius ?? 3, 3.2);
     const toSpot = Math.hypot(d.tx - p.x, d.tz - p.z), at = toSpot < r;
     const route = this.route;
     const left = a && route ? a.left + a.off : toSpot;
     let parts: string[], heading: number | null = null;
-    if (at) parts = d.why ? ['到了'] : ['到了', `站住就${d.verb}`];
+    if (at) parts = d.why ? ['到了'] : ['到了', `站住便${d.verb}`];
     else {
       let hx = d.tx, hz = d.tz;
       if (a && route) [hx, hz] = nextTurn(route, a, p.x, p.z);
@@ -354,10 +354,10 @@ export class Guide {
       B.take(item, n, { quiet: true });
       const w = what(item, n);
       if (why === 'drop' || why === 'hall') {
-        if (item !== 'water' && atFloor) { this.put({ item, n, ...this.stackAt() }); said.push(`${w}码在了场边，打场时先打它`); }
-        else { this.put({ item, n, ...here }); said.push(why === 'hall' ? `进屋前，${w}放在了门外` : `${w}放下了，要挑时走过去「挑起」`); }
-      } else if (item === 'water') said.push(why === 'far' ? '走得远了，把水倒了' : '隔了一夜，桶里的水倒了');
-      else { this.put({ item, n, ...this.stackAt() }); said.push(why === 'far' ? `挑着${w}走远了。邻家看见，帮你挑到了场边，码好了` : `昨天挑着的${w}，邻家帮你挑到了场边，码好了`); }
+        if (item !== 'water' && atFloor) { this.put({ item, n, ...this.stackAt() }); said.push(`${w}已码在场边，打场时先打它`); }
+        else { this.put({ item, n, ...here }); said.push(why === 'hall' ? `进屋前，${w}搁在了门外` : `${w}已放下，要挑时走近，点「挑起」`); }
+      } else if (item === 'water') said.push(why === 'far' ? '走得远了，水已倒掉' : '隔了一夜，桶里的水已倒掉');
+      else { this.put({ item, n, ...this.stackAt() }); said.push(why === 'far' ? `挑着${w}走远了，邻家看见，替你挑到场边码好了` : `昨日挑着的${w}，邻家替你挑到场边码好了`); }
     }
     if (why === 'drop' || why === 'hall') { k.sfx('pole', { vel: 0.35 }); k.player.av.reach('R', null); }
     k.note(said.join('；') + '。', 'farm');
@@ -377,7 +377,7 @@ export class Guide {
       this.put({ ...q, ...this.stackAt() });
       moved.push(q.item);
     }
-    if (moved.length) this.k.note(`放在路边的${moved.includes('sheaf') ? '麦捆' : '谷穗'}，夜里邻家也帮着挑到了场边。`, 'farm');
+    if (moved.length) this.k.note(`搁在路边的${moved.includes('sheaf') ? '麦捆' : '谷穗'}，夜里邻家也替你挑到了场边。`, 'farm');
     this.pilesDirty = true;
   }
   /** 离 (x, z) 最近的一副担子（maxD 米以内）：下标与那一副 */

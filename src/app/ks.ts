@@ -328,7 +328,7 @@ function goOwn() {
   getTogether()?.setOwnSky(true);
   // 先还回进园中天时以前自己的那一套，再照拨的走
   k.setShared(null);
-  addNote('拨的是你自己的天时，同屋的人看到的仍是园中此刻；「天时」里点「回到此刻」再随园中', 'time');
+  addNote('这是你自己拨的天时，同屋的人见到的仍是园中此刻；在「天时」里点「回到此刻」，便又随园中', 'time');
 }
 export function setTime(mode: TimeMode | number) { if (shared()) goOwn(); patch({ time: mode }); ks?.setTime(mode); sense(); }
 /**
@@ -345,7 +345,7 @@ export function backToNow() {
   k.setTime('now');
   if (rejoin) tg!.setOwnSky(false);
   sense();
-  addNote(rejoin ? '回到园中此刻' : '回到此刻', 'time');
+  addNote(rejoin ? '已回到园中此刻' : '回到此刻', 'time');
 }
 /**
  * 时辰流转得多快（每秒几个钟头；0 停）。「随此刻」时时辰跟着钟点走、不流转：这时选了一档会走的，

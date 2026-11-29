@@ -138,8 +138,12 @@ function flockBuffer(ctx: BaseAudioContext, birds: number): { buf: AudioBuffer; 
     for (let i = 0; i < flaps; i++) {
       const g = (big ? 0.5 : 0.32) * Math.pow(0.84, i) * rand(0.7, 1.1), i0 = Math.floor(t * sr), len = Math.floor(sr * w);
       let lp = 0, lp2 = 0;
+      // 一扇的起落是 sin²（= (1 − cos) / 2）：余弦一个样本一个样本递推
+      const dc = (2 * Math.PI) / len, k2 = 2 * Math.cos(dc);
+      let c0 = Math.cos(dc), c1 = 1;
       for (let j = 0; j < len && i0 + j < n; j++) {
-        const e = Math.pow(Math.sin((Math.PI * j) / len), 2), x = Math.random() * 2 - 1;
+        const e = 0.5 - 0.5 * c1, x = Math.random() * 2 - 1, c2 = k2 * c1 - c0;
+        c0 = c1; c1 = c2;
         lp += lpA * (x - lp); lp2 += 0.04 * (lp - lp2);
         const s = (lp - lp2) * e * g * 2.2;
         L[i0 + j] += s * gl; R[i0 + j] += s * gr;

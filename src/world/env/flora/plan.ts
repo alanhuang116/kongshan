@@ -4,7 +4,7 @@
  */
 import { PLOTS, RIVER_Y, SITE, TREES, ground, pathDist, riverAt, streamAt, type Rect } from '../../site';
 import type { Plan } from './build';
-import { siteExtras } from './extras';
+import { siteExtras, underMill } from './extras';
 
 export function sitePlan(): Plan {
   const H = SITE.hall, W = SITE.wing, P = SITE.pond, B = SITE.bounds;
@@ -27,6 +27,7 @@ export function sitePlan(): Plan {
     cover: { x0: B.x0 - 8, x1: B.x1 + 10, z0: B.z0 - 8, z1: B.z1 + 4 },
     plots: PLOTS, veg: SITE.veg, mums: SITE.mums, pond: P,
     clear: (x, z) => pathDist(x, z) > 0.45,
+    keepOut: underMill,
     extras: siteExtras(),
   };
 }

@@ -55,7 +55,7 @@ function guan(k: Anlewo): Act | null {
     if (!mode) return;
     const sy = sayingFor(mode === 'rain' ? 'water' : mode);
     k.log({ kind: 'guan', text: MODE_NAME[mode] });
-    set({ kind: 'read', title: MODE_NAME[mode], text: sy?.text ?? '以物观物。', source: sy?.source, gloss: sy?.gloss, choices: [{ id: 'again', label: '再坐一会儿' }, { id: 'done', label: '起身' }] });
+    set({ kind: 'read', title: MODE_NAME[mode], text: sy?.text ?? '以物观物。', source: sy?.source, gloss: sy?.gloss, choices: [{ id: 'again', label: '再坐片刻' }, { id: 'done', label: '起身' }] });
     mode = null;
   };
   const resetFx = () => { U.uCloud.value.copy(cloud0); k.atmos.starShift = 0; k.focus = null; k.atmos.sky.lines.setAll(0, 1.5); k.atmos.sky.labels.hideAll('guan'); };
@@ -101,7 +101,7 @@ function guan(k: Anlewo): Act | null {
         }
         k.nav.setPose(look(mode), 2.2);
         k.world.fpsCap = 30;
-        set({ kind: 'guan', title: MODE_NAME[mode], hint: mode === 'star' ? '一夜的星，在这一会儿里转过去' : '不必做什么。看着就好', progress: 0 });
+        set({ kind: 'guan', title: MODE_NAME[mode], hint: mode === 'star' ? '满天星斗，片刻间转过一夜' : '不必做什么，坐着便好', progress: 0 });
       }
     },
   };
@@ -121,7 +121,7 @@ function nap(k: Anlewo): Act | null {
       sitDown(k, seat, { ground: k.player.pos.y });
       k.player.av.setHands('lap');
       k.nav.setPose(shot(seat.position, 0.6, 3.2, 0.9, 0.2, 40, { yaw: 18, up: 10, down: 8 }), 1.8);
-      set({ kind: 'rest', title: '小睡', hint: '午后，风从池上来' });
+      set({ kind: 'rest', title: '小睡', hint: '午后，风自池上来' });
     },
     exit() { k.veil = 0; k.world.fpsCap = 0; k.player.av.bow = 0; k.player.av.reach('R', null); },
     update(dt) {
@@ -160,10 +160,10 @@ function nap(k: Anlewo): Act | null {
 // —— 八卦盘 ——
 /** 先天之序：乾一兑二离三震四巽五坎六艮七坤八；方位（度，从正南往东量） */
 const ORDER: Array<{ id: string; az: number; dir: string; scene: string }> = [
-  { id: 'qian', az: 0, dir: '南', scene: '南望伊阙，长空一片' }, { id: 'dui', az: 45, dir: '东南', scene: '东南是伊水的河湾，泽地，渡口' },
-  { id: 'li', az: 90, dir: '东', scene: '东边日出的地方，村里的烟火' }, { id: 'zhen', az: 135, dir: '东北', scene: '东北那道飞瀑，水声如雷' },
-  { id: 'xun', az: -45, dir: '西南', scene: '西南一片平畴，风从那边来' }, { id: 'kan', az: -90, dir: '西', scene: '西边溪水出山的峡口' },
-  { id: 'gen', az: -135, dir: '西北', scene: '西北最高的石峰，止而不动' }, { id: 'kun', az: 180, dir: '北', scene: '北面邙山，厚而低，载着这一片' },
+  { id: 'qian', az: 0, dir: '南', scene: '南望伊阙，长空一片' }, { id: 'dui', az: 45, dir: '东南', scene: '东南是伊水河湾，有泽地，有渡口' },
+  { id: 'li', az: 90, dir: '东', scene: '东边日出处，有村落人烟' }, { id: 'zhen', az: 135, dir: '东北', scene: '东北一道飞瀑，水声如雷' },
+  { id: 'xun', az: -45, dir: '西南', scene: '西南一片平畴，风自那边来' }, { id: 'kan', az: -90, dir: '西', scene: '西边峡口，溪水由此出山' },
+  { id: 'gen', az: -135, dir: '西北', scene: '西北石峰最高，止而不动' }, { id: 'kun', az: 180, dir: '北', scene: '北面邙山，厚而低，载着这片地' },
 ];
 const FALLBACK: Record<string, [string, string, string, [number, number, number]]> = {
   qian: ['乾', '天', '健', [1, 1, 1]], dui: ['兑', '泽', '说', [1, 1, 0]], li: ['离', '火', '丽', [1, 0, 1]], zhen: ['震', '雷', '动', [1, 0, 0]],
@@ -220,7 +220,7 @@ function bagua(k: Anlewo): Act | null {
       const av = k.player.av;
       av.setHands('sleeve'); av.lookAt(c);
       k.nav.setPose({ pos: V(c.x + 0.4, c.y + 2.05, c.z + 1.25), look: c.clone(), fov: 50, yaw: 10, up: 8, down: 6 }, 1.8);
-      set({ kind: 'read', title: '先天八卦', text: shuo ? `「${shuo.text}」——${shuo.source}` : '天地定位，山泽通气，雷风相薄，水火不相射。', hint: '乾南坤北，离东坎西：这一片山水就是这么摆的', choices: [{ id: 'turn', label: '环视八方' }, { id: 'done', label: '罢' }] });
+      set({ kind: 'read', title: '先天八卦', text: shuo ? `「${shuo.text}」——${shuo.source}` : '天地定位，山泽通气，雷风相薄，水火不相射。', hint: '乾南坤北，离东坎西，这片山水正依此而设', choices: [{ id: 'turn', label: '环视八方' }, { id: 'done', label: '罢' }] });
     },
     exit() { for (const m of marks) m.visible = false; k.player.av.lookAt(null); k.player.faceTo = null; },
     update(dt) {

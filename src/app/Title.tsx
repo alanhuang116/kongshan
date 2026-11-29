@@ -119,7 +119,7 @@ function Loading() {
         <b className="loading-pct">{pct}<small>%</small></b>
       </div>
       <span className="loading-stage" key={stage}>{stage || '　'}</span>
-      <span className={`loading-slow${slow ? ' is-on' : ''}`}><Phrases text="头一回打开要多等一会儿，以后再来就快了" /></span>
+      <span className={`loading-slow${slow ? ' is-on' : ''}`}><Phrases text="初次打开，须多等片刻，往后便快了" /></span>
     </div>
   );
 }

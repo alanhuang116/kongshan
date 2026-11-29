@@ -314,3 +314,15 @@ export function line(p: AudioParam, t: number, pts: Pts, expo = false) {
 }
 /** 折线的最后一个时刻 */
 export const lastT = (pts: Pts) => pts[pts.length - 1][0];
+
+// ———————————————————————————— 逐样本算波形时用的 ————————————————————————————
+/**
+ * 正弦表（4096 格，格间直线过渡，误差在 −130 分贝以下）。一段波形几万个样本，一个样本要好几次正弦：
+ * 都用 Math.sin 的话，一声鸟叫在手机上要把画面停几十毫秒；查表快四五倍。
+ */
+const SIN_N = 4096, SIN = /* @__PURE__ */ (() => { const a = new Float32Array(SIN_N + 1); for (let i = 0; i <= SIN_N; i++) a[i] = Math.sin((Math.PI * 2 * i) / SIN_N); return a; })();
+/** 正弦。x 以圈计（1 是一整圈），多少圈都行 */
+export function sinT(x: number): number {
+  const y = (x - Math.floor(x)) * SIN_N, i = y | 0, a = SIN[i];
+  return a + (SIN[i + 1] - a) * (y - i);
+}

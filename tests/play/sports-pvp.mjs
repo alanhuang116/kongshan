@@ -3,7 +3,11 @@
 //   射箭：甲上射、乙下射，轮着各射四矢；两边看见的每一箭中在哪、几筹一模一样。
 //   蹴鞠：两人对踢一趟，两边数的脚数一样；鞠飞到对面跟前、对面还没踢出来时在他脚下颠着等。
 //   走了：斗到一半关掉乙那一页，甲这边收场、二郎接过鸡斗完。
-// 用法：KS_URL=http://localhost:3831/world.html node tests/play/sports-pvp.mjs [cock,archery,cuju,leave] [--shots]（KS_RELAY_PORT 换端口）
+//   账只记一回：完了的面板上再「邀」，不会把这一局又记一遍（胜场不多加）。
+//   夜里：园里另有人就都有，只跟人玩——没有村里人陪；人远，说清楚等走近，走近了「邀」自己出来；没打开的人也收得到邀、点得开、应得了；
+//     一局打完、再来一局；对面走了没有村里人接：好好收场，够数的照样记、不够的不记；人都走了就不出了。
+//   一边白天一边夜里（有人自己拨了天时）：照样邀、应；走了一位，白天那边村里人接着玩，夜里那边收场。
+// 用法：KS_URL=http://localhost:3831/world.html node tests/play/sports-pvp.mjs [cock,archery,cuju,props,leave,once,night,mixed] [--shots]（KS_RELAY_PORT 换端口）
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { launch, open, dir, Report } from './lib.mjs';
@@ -33,10 +37,10 @@ await startRelay();
 const cleanup = async () => { await browser.close().catch(() => {}); await stopRelay(); };
 process.on('SIGINT', async () => { await cleanup(); process.exit(1); });
 
-/** 两页：甲、乙。都连上、互相看见 */
-async function pair(s = 'village', t = '10') {
+/** 两页：甲、乙。都连上、互相看见（tb：乙那边几点，不给就与甲一样） */
+async function pair(s = 'village', t = '10', tb = t) {
   const A = await open(browser, { s, t, ui: '0', ws: WS, share: '0' }, { w: 1280, h: 800 });
-  const B = await open(browser, { s, t, ui: '0', ws: WS, share: '0' }, { w: 1280, h: 800 });
+  const B = await open(browser, { s, t: tb, ui: '0', ws: WS, share: '0' }, { w: 1280, h: 800 });
   const on = (p) => p.waitForFunction(() => window.__net?.status === 'online' && window.__net.remotes.size === 1 && window.__net.canPlay, null, { timeout: 25000 }).then(() => true, () => false);
   const ok = (await on(A.page)) && (await on(B.page));
   return { A, B, ok };
@@ -56,7 +60,190 @@ async function invite(A, B, key) {
   return { got, label, started: started.every(Boolean) };
 }
 
+/** 这一页上那件事的面板：有哪几枚签、写着什么；玩到哪、谁陪、跟谁 */
+const look = (P, key) => ev(P.page, (key) => ({ act: window.__ks.act?.id ?? null, ids: (window.__ks.act?.state?.choices ?? []).map((c) => c.id), text: window.__ks.act?.state?.text ?? '', g: JSON.parse(JSON.stringify(window.__games[key] ?? {})), on: window.__ks.acts[key].on() }), key);
+const till = async (P, key, fn, ms = 8000) => { const t0 = Date.now(); let s = await look(P, key); while (!fn(s) && Date.now() - t0 < ms) { await sleep(250); s = await look(P, key); } return s; };
+/** 斗鸡：两边都照着出招，斗到完（或 stop 说停） */
+async function fight(A, B, stop = () => false) {
+  for (let i = 0; i < 120; i++) {
+    const ga = await G(A.page, 'cock'), gb = await G(B.page, 'cock');
+    if ((ga.phase === 'end' && gb.phase === 'end') || stop(ga, gb)) return;
+    for (const [P, g] of [[A, ga], [B, gb]]) if (g.phase === 'choose') await ev(P.page, (r) => { const ch = (window.__ks.act?.state?.choices ?? []).filter((c) => /^m\d$/.test(c.id) && !c.off); window.__ks.cmd((ch.find((c) => c.id === ['m1', 'm0', 'm2'][r % 3]) ?? ch[0])?.id ?? 'm2'); }, g.round + (P === A ? 0 : 1));
+    await sleep(350);
+  }
+}
+/** 射箭：轮到哪一页那一页瞄、引、发，射到一共 total 支 */
+async function shoot(A, B, total) {
+  let n = 0;
+  for (let i = 0; i < 80 && n < total; i++) {
+    for (const P of [A.page, B.page]) {
+      if (n >= total) break;
+      if ((await G(P, 'archery'))?.phase !== 'ready') continue;
+      await sleep(200);
+      await ev(P, () => { const g = window.__games.archery; window.__ks.cmd('aim', [-g.aim[0], -g.aim[1]]); window.__ks.cmd('draw', 'down'); });
+      await sleep(1250);
+      await ev(P, () => window.__ks.cmd('draw', 'up'));
+      n++;
+    }
+    await sleep(400);
+  }
+  return n;
+}
+
 try {
+  // ———— 完了的面板上再邀：账只记一回 ————
+  if (want('once')) {
+    console.log('账只记一回');
+    const { A, B, ok } = await pair();
+    R.ok('账：两页连上', ok);
+    await ev(B.page, () => { const k = window.__ks; k.player.teleport(39.5, 38, Math.PI); k.nav.snapBehind(); });
+    await enter(A.page, 'cock', 37.9, 32.2);
+    await sleep(1200);
+    const rec = () => ev(A.page, () => ({ cock: { ...(window.__ks.mem.get('games', {}).cock ?? {}) }, log: (window.__ks.mem.get('board', {}).log ?? []).length }));
+    let won = false;
+    for (let f = 0; f < 5 && !won; f++) {
+      await ev(A.page, (f) => window.__ks.cmd(f ? 'again' : 'go'), f);
+      await A.page.waitForFunction(() => window.__games.cock.phase === 'choose', null, { timeout: 60000 });
+      for (let i = 0; i < 100; i++) { const g = await G(A.page, 'cock'); if (g.phase === 'end') { won = g.result === (g.me === 0 ? 1 : -1); break; } if (g.phase === 'choose') await ev(A.page, (r) => { const ch = (window.__ks.act?.state?.choices ?? []).filter((c) => /^m\d$/.test(c.id) && !c.off); window.__ks.cmd((ch.find((c) => c.id === ['m1', 'm2', 'm0'][r % 3]) ?? ch[0]).id); }, g.round + f); await sleep(250); }
+    }
+    const r0 = await rec(), idB = await idOf(B.page);
+    await ev(A.page, (id) => window.__ks.cmd(`inv:${id}`), idB);
+    await sleep(900);
+    await ev(B.page, () => window.__ks.acts.cock && window.__ks.player.teleport(39.5, 80, 0));
+    await sleep(1600);
+    const r1 = await rec();
+    R.ok('账：斗完了在结果面板上邀人（人又走远了），胜场、场数、榜上的记录都没有多记', JSON.stringify(r0) === JSON.stringify(r1) && (r0.cock.n ?? 0) >= 1, `胜过一场=${won} ${JSON.stringify(r0)} → ${JSON.stringify(r1)}`);
+    await A.ctx.close(); await B.ctx.close();
+  }
+
+  // ———— 夜里 ————
+  if (want('night')) {
+    console.log('夜里');
+    let { A, B, ok } = await pair('village', '21');
+    R.ok('夜里：两页连上', ok);
+    const three = (P) => ev(P.page, () => ['archery', 'cuju', 'cock'].map((id) => window.__ks.acts[id].on()));
+    R.ok('夜里：园里另有人，三样两边都有', (await three(A)).every(Boolean) && (await three(B)).every(Boolean));
+    // 乙离得远：没有村里人、没有「下场」；说清楚乙在哪、等走近；乙走近了「邀」自己出来
+    await ev(B.page, () => { const k = window.__ks; k.player.teleport(97, 12, 0); k.nav.snapBehind(); });
+    await sleep(1500);
+    await enter(A.page, 'cock', 37.9, 32.2);
+    await sleep(1600);
+    const labelB = await ev(A.page, () => window.__net.view.peers[0]?.label ?? '?');
+    let s = await look(A, 'cock');
+    R.ok('夜里：人离得远，没有村里人陪、开不了，说了他在哪（六十米外说在哪一处，不说几步）、等走近', !s.g.partner && s.ids.join() === 'done' && s.text.includes(`${labelB}在`) && /走近些便能相邀/.test(s.text) && !/步外|不远处/.test(s.text), s.text.split('\n').pop());
+    if (shots) await A.page.screenshot({ path: join(d, 'night_pvp_far.png') });
+    await ev(B.page, () => { const k = window.__ks; k.player.teleport(39.5, 40, Math.PI); k.nav.snapBehind(); });
+    s = await till(A, 'cock', (x) => x.ids.some((i) => i.startsWith('inv:')));
+    R.ok('夜里：乙走近了，「邀」的签自己出来（不用退出来再点）', s.ids.some((i) => i.startsWith('inv:')) && !s.ids.includes('go'), s.ids.join());
+    // 乙还没点开：收得到邀，他那边也有「斗鸡」，点开就能应；夜里他那边也没有村里人
+    const idB = await idOf(B.page);
+    await ev(B.page, () => { const k = window.__ks, n = k.note.bind(k); window.__said = []; k.note = (t, f) => { window.__said.push(t); return n(t, f); }; });
+    await ev(A.page, (id) => window.__ks.cmd(`inv:${id}`), idB);
+    const told = await B.page.waitForFunction(() => window.__said.some((t) => /邀你斗鸡/.test(t)), null, { timeout: 6000 }).then(() => true, () => false);
+    const bOn = (await look(B, 'cock')).on;
+    await enter(B.page, 'cock', 41.1, 32.2);
+    const sb = await till(B, 'cock', (x) => x.ids.includes('accept'));
+    R.ok('夜里：没点开的乙也收得到邀、点得开、有「应邀」（没有「下场」、没有村里人）', told && bOn && sb.ids.includes('accept') && !sb.ids.includes('go') && !sb.g.partner, `${told} ${bOn} ${sb.ids}`);
+    if (shots) await B.page.screenshot({ path: join(d, 'night_pvp_invited.png') });
+    await ev(B.page, () => window.__ks.cmd('accept'));
+    const started = await Promise.all([A, B].map((P) => till(P, 'cock', (x) => !!x.g.match && x.g.phase !== 'hold')));
+    R.ok('夜里：应了两边都开始', started.every((x) => x.g.match));
+    await sleep(2600);
+    if (shots) await A.page.screenshot({ path: join(d, 'night_pvp_fight.png') });
+    await fight(A, B);
+    const fa = await look(A, 'cock'), fb2 = await look(B, 'cock');
+    R.ok('夜里：一整场斗完，两边一样', fa.g.phase === 'end' && fb2.g.phase === 'end' && JSON.stringify(fa.g.birds) === JSON.stringify(fb2.g.birds) && fa.g.result === fb2.g.result, `${fa.g.result}/${fb2.g.result}`);
+    R.ok('夜里：对面还在，可以再斗一场；没有村里人', fa.ids.includes('again') && !fa.g.partner && !fb2.g.partner, fa.ids.join());
+    const n0 = await ev(A.page, () => window.__ks.mem.get('games', {}).cock?.n ?? 0);
+    await ev(A.page, () => window.__ks.cmd('again'));
+    const again = await Promise.all([A, B].map((P) => till(P, 'cock', (x) => x.g.phase === 'choose', 12000)));
+    R.ok('夜里：再斗一场，两边都开了', again.every((x) => x.g.phase === 'choose'));
+    // 斗到一半乙走了：没有村里人接，好好收场，没分出高下的不记
+    await B.ctx.close();
+    s = await till(A, 'cock', (x) => x.g.phase === 'end' && !x.g.match, 12000);
+    const n1 = await ev(A.page, () => window.__ks.mem.get('games', {}).cock?.n ?? 0);
+    await sleep(700);
+    s = await look(A, 'cock');
+    R.ok('夜里：斗到一半对面走了，没有村里人接；说清楚、不记这一场、没有「再斗一场」', s.g.phase === 'end' && !s.g.partner && !s.g.match && /夜里无人接斗/.test(s.text) && !/步外|不远处|走近/.test(s.text) && !s.ids.includes('again') && s.ids.includes('done') && n1 === n0, `${s.ids} n ${n0}/${n1} ${s.text.replace(/\n/g, ' / ')}`);
+    if (shots) await A.page.screenshot({ path: join(d, 'night_pvp_left.png') });
+    await ev(A.page, () => window.__ks.cmd('done'));
+    await sleep(1500);
+    R.ok('夜里：人都走了，三样就不出了', (await three(A)).every((v) => !v));
+    const errs0 = [...A.logs, ...B.logs].filter(mine);
+    await A.ctx.close();
+
+    // 射箭：乙射了一支就走了（甲只射了一支，不记）；另一回甲四支射完、等乙最后一支时乙走了（甲的照样上榜）
+    for (const [total, name] of [[2, '没射满'], [7, '射满了']]) {
+      ({ A, B, ok } = await pair('village', '21'));
+      await enter(A.page, 'archery', 112.2, 16.5); await sleep(900);
+      await enter(B.page, 'archery', 113.8, 16.5); await sleep(900);
+      const inv = await invite(A, B, 'archery');
+      const shot = await shoot(A, B, total);
+      if (shots && total === 2) await A.page.screenshot({ path: join(d, 'night_pvp_archery.png') });
+      // 甲这边最后那一支落定、轮到下一支
+      await till(A, 'archery', (x) => ['ready', 'wait'].includes(x.g.phase), 12000);
+      await B.ctx.close();
+      s = await till(A, 'archery', (x) => x.g.phase === 'end', 12000);
+      const best = await ev(A.page, () => window.__ks.mem.get('board', {}).best?.archery ?? null);
+      const mineN = s.g.rings[s.g.me].length;
+      R.ok(`夜里：射箭${name}时对面走了，没有村里人接，好好收场`, inv.started && shot === total && s.g.phase === 'end' && !s.g.partner && /夜里无人接射/.test(s.text) && !s.ids.includes('again'), `射了 ${shot}，自己 ${mineN}；${s.text.replace(/\n/g, ' / ')}`);
+      R.ok(total === 7 ? '夜里：自己四矢都射完了，照样上榜' : '夜里：没射满四矢，不上榜', total === 7 ? mineN === 4 && best === s.g.score[s.g.me] && /照样上榜/.test(s.text) : mineN < 4 && best == null && /不上榜/.test(s.text), `榜 ${best}`);
+      const errs = [...A.logs, ...B.logs].filter(mine);
+      R.ok(`夜里：射箭${name}没有报错`, errs.length === 0, errs.slice(0, 2).join(' | '));
+      await A.ctx.close();
+    }
+
+    // 蹴鞠：踢了几脚乙走了：鞠落地，这一趟几脚照样记
+    ({ A, B, ok } = await pair('bridge', '21'));
+    await enter(A.page, 'cuju', 9.6, 51); await sleep(900);
+    await enter(B.page, 'cuju', 14.4, 51); await sleep(900);
+    const invC = await invite(A, B, 'cuju');
+    for (const P of [A.page, B.page]) await ev(P, () => { let done = -1; setInterval(() => { const g = window.__games.cuju; if (g.phase !== 'play' || g.to !== g.me || g.seq === done || g.held) return; if (g.t >= g.hitT - g.lead) { done = g.seq; window.__ks.cmd('kick', 'down'); } }, 8); });
+    await till(A, 'cuju', (x) => x.g.rally >= 5, 40000);
+    if (shots) await A.page.screenshot({ path: join(d, 'night_pvp_cuju.png') });
+    await B.ctx.close();
+    s = await till(A, 'cuju', (x) => x.g.phase === 'dropped', 12000);
+    const bestC = await ev(A.page, () => window.__ks.mem.get('board', {}).best?.cuju ?? 0);
+    R.ok('夜里：蹴鞠踢到一半对面走了，没有村里人接，鞠落地，这一趟照样记', invC.started && s.g.phase === 'dropped' && !s.g.partner && s.g.rally >= 5 && bestC === s.g.rally && /夜里无人接着踢/.test(s.text) && !s.ids.includes('again'), `${s.g.rally} 脚，榜 ${bestC}；${s.text.replace(/\n/g, ' / ')}`);
+    const errs = [...errs0, ...A.logs, ...B.logs].filter(mine);
+    R.ok('夜里：斗鸡、蹴鞠没有报错', errs.length === 0, errs.slice(0, 3).join(' | '));
+    await A.ctx.close();
+  }
+
+  // ———— 一边白天、一边夜里 ————
+  if (want('mixed')) {
+    console.log('一边白天、一边夜里');
+    const { A, B, ok } = await pair('village', '10', '21');
+    R.ok('混着：两页连上（甲白天、乙夜里）', ok);
+    await enter(A.page, 'cock', 37.9, 32.2);
+    await ev(B.page, () => { const k = window.__ks; k.player.teleport(39.5, 40, Math.PI); k.nav.snapBehind(); });
+    let sa = await till(A, 'cock', (x) => x.ids.some((i) => i.startsWith('inv:')) && !!x.g.partner);
+    const sb0 = await look(B, 'cock');
+    R.ok('混着：白天那边村里人陪着、也能邀；夜里那边也有「斗鸡」', sa.ids.includes('go') && sa.ids.some((i) => i.startsWith('inv:')) && !!sa.g.partner && sb0.on, `${sa.ids} ${sb0.on}`);
+    await enter(B.page, 'cock', 41.1, 32.2);
+    await sleep(900);
+    let inv = await invite(A, B, 'cock');
+    sa = await look(A, 'cock'); let sb = await look(B, 'cock');
+    R.ok('混着：白天的邀夜里的，应了两边都开始，村里人让开', inv.started && !sa.g.partner && !sb.g.partner);
+    await till(A, 'cock', (x) => x.g.phase === 'choose', 12000);
+    await ev(B.page, () => window.__ks.exitAct());
+    sa = await till(A, 'cock', (x) => !x.g.match && !!x.g.partner);
+    R.ok('混着：夜里那位退出，白天这边村里人接着斗', !sa.g.match && !!sa.g.partner && sa.g.phase !== 'end', `${sa.g.partner} ${sa.g.phase}`);
+    await ev(A.page, () => window.__ks.exitAct());
+    await sleep(1600);
+    // 反过来：夜里的邀白天的；白天那位退出，夜里这边没有人接
+    await enter(B.page, 'cock', 37.9, 32.2); await sleep(900);
+    await enter(A.page, 'cock', 41.1, 32.2); await sleep(900);
+    inv = await invite(B, A, 'cock');
+    await till(B, 'cock', (x) => x.g.phase === 'choose', 12000);
+    await ev(A.page, () => window.__ks.exitAct());
+    sb = await till(B, 'cock', (x) => !x.g.match && x.g.phase === 'end');
+    R.ok('混着：夜里的邀白天的也行；白天那位退出，夜里这边好好收场、没有村里人', inv.started && sb.g.phase === 'end' && !sb.g.partner && /夜里无人接斗/.test(sb.text), sb.text.replace(/\n/g, ' / '));
+    const errs = [...A.logs, ...B.logs].filter(mine);
+    R.ok('混着：没有报错', errs.length === 0, errs.slice(0, 3).join(' | '));
+    await A.ctx.close(); await B.ctx.close();
+  }
+
   // ———— 斗鸡 ————
   if (want('cock')) {
     console.log('斗鸡');
@@ -76,7 +263,7 @@ try {
       const okA = await A.page.waitForFunction(() => ['choose', 'end'].includes(window.__games.cock.phase), null, { timeout: 25000 }).then(() => true, () => false);
       await B.page.waitForFunction(() => ['choose', 'waitFoe', 'end'].includes(window.__games.cock.phase), null, { timeout: 25000 }).catch(() => {});
       if (!okA || (await G(A.page, 'cock')).phase === 'end') break;
-      // 甲先出：乙那边这时还看不见甲出了什么（界面上只有「出一招」）
+      // 甲先出：乙那边这时还看不见甲出了什么（界面上只有「请出招」）
       await ev(A.page, (r) => window.__ks.cmd(['m1', 'm0', 'm2'][r % 3]), i);
       await sleep(400);
       const bs = await ev(B.page, () => ({ st: window.__ks.act?.state, g: window.__games.cock }));
@@ -152,7 +339,7 @@ try {
     for (const [P, limit] of [[A.page, 99], [B.page, 8]]) {
       await ev(P, (limit) => {
         let done = -1, mineN = 0;
-        window.__autoKick = setInterval(() => { const g = window.__games.cuju; if (g.phase !== 'play' || g.to !== g.me || g.seq === done || g.held) return; if (g.rally >= limit) return; if (g.t >= g.hitT - 0.03) { done = g.seq; mineN++; window.__ks.cmd('kick', 'down'); } }, 8);
+        window.__autoKick = setInterval(() => { const g = window.__games.cuju; if (g.phase !== 'play' || g.to !== g.me || g.seq === done || g.held) return; if (g.rally >= limit) return; if (g.t >= g.hitT - g.lead) { done = g.seq; mineN++; window.__ks.cmd('kick', 'down'); } }, 8);
       }, limit);
     }
     // 等着的那一下只有一两百毫秒（本机的中转快）：在页面里每一帧看一眼，记下有没有等过

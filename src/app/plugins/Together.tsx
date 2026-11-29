@@ -37,27 +37,27 @@ function useTogether(): [Tg | null, NetView] {
 }
 
 const STATUS: Record<NetView['status'], string> = {
-  off: '独游：别人看不见你，你也看不见别人。',
-  connecting: '正在看看园中还有谁……',
+  off: '独游时，你与旁人彼此不见。',
+  connecting: '且看园中还有谁……',
   online: '',
-  retry: '一时连不上，过一会儿自己再试。照样可以独自走走。',
-  full: '园中人多，一时进不来，过一会儿再试。',
-  old: '这是旧的一版。重新打开一次，就能与人同游。',
+  retry: '一时连不上，稍后自会再试。你照旧能独自走走。',
+  full: '园中人满，一时进不来，稍后再试。',
+  old: '这是旧版，重新打开，便能与人同游。',
 };
 function statusText(v: NetView): string {
   if (!v.on) return STATUS.off;
   if (v.status !== 'online') return STATUS[v.status === 'off' ? 'connecting' : v.status];
-  if (!v.others && !v.away.length) return '园中此刻只有你一位。有人来了，这里会写上。';
+  if (!v.others && !v.away.length) return '园中此刻只你一位。有人来了，自会写在这里。';
   const away = v.away.length ? `；${v.away.map((a) => a.label).join('、')}暂离，回来还在` : '';
-  return `园中连你${cn(v.total)}位${v.near ? `，近处${v.near === v.others ? '的都在' : `有${cn(v.near)}位`}` : ''}${away}。走到跟前，可以作揖、说一句话。`;
+  return `园中连你${cn(v.total)}位${v.near ? `，近处${v.near === v.others ? '的都在' : `有${cn(v.near)}位`}` : ''}${away}。走到跟前，可作揖、搭话。`;
 }
 /** 园中天时随谁（同游时同屋的人看同一个时辰、节气、天气） */
 function skyText(v: NetView): string {
-  if (!v.on) return '独游时，天时自己拨（「天时」那一页）。';
+  if (!v.on) return '独游时，天时在「天时」一页自己拨。';
   if (!v.sky) return '';
-  if (v.sky.self) return '同游时，园中天时随最早来的一位——此刻是你：按你这里真实的钟点与节气走，天气也随你。';
+  if (v.sky.self) return '同游时，园中天时随最早来的一位，此刻便是你：钟点、节气照你那里的，天气也随你。';
   const d = tzDiff(v.sky.tz);
-  return `同游时，园中天时随最早来的一位「${v.sky.host}」：按那里真实的钟点与节气走，天气也随那一位${d ? `（${d}）` : ''}。要自己拨，改成独游。`;
+  return `同游时，园中天时随最早来的一位「${v.sky.host}」：钟点、节气照那里的，天气也随那一位${d ? `（${d}）` : ''}。想自己拨，到「天时」里拨便是。`;
 }
 const DIG = '零一二三四五六七八九';
 const cn = (n: number) => (n < 10 ? DIG[n] : n < 20 ? `十${n % 10 ? DIG[n % 10] : ''}` : `${DIG[Math.floor(n / 10)]}十${n % 10 ? DIG[n % 10] : ''}`);
@@ -202,7 +202,7 @@ function Row({ tg, p, open, onOpen, onAct }: { tg: Tg; p: PeerView; open: boolea
           {says.map((i) => <button key={i} className="key tg-ph" onClick={() => { tg.say(p.id, i); onAct(); }} data-testid={`tg-say-${p.id}-${PHRASES[i].id}`}>{PHRASES[i].text}</button>)}
         </div>
       )}
-      {open && !p.close && !p.hidden && <p className="tg-hint">走到十来步以内，才好作揖、说话。</p>}
+      {open && !p.close && !p.hidden && <p className="tg-hint">走到十来步内，方好作揖、说话。</p>}
     </li>
   );
 }

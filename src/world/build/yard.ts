@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { M, box, boxUp, cyl, cylUp, grid, lathe, prism, rockGeo, shade, tint, type Builder, type Geo } from '../core/geo';
 import { smooth } from '../core/rng';
 import { SITE, YARD_Y } from '../site';
+import { mumLanes } from '../env/flora/field';
 import { INK, blankUV, decal, dye, facing, flatRock, panel, pole, renormal, rnd, sbox, tube, v3, wobble, type Ctx, type Rand, type Solid, type V3 } from './kit';
 import { doorLeaf, earthWall, hallDims, lattice, post, raw } from './hall';
 import { thatchRoof } from './thatch';
@@ -242,15 +243,17 @@ export function buildYard(c: Ctx): void {
     c.solid({ id: '圭表·圭（平卧的石尺，高 0.075）', kind: 'rect', x: Gm.x, z: Gm.z - Gm.len / 2, w: gw, d: Gm.len, top });
   }
 
-  // ———————————— 菊圃的边：卵石一圈，朝路的两边再插一溜弯成小拱的竹篾 ————————————
+  // ———————————— 菊圃的边：卵石一圈，朝路的两边再插一溜弯成小拱的竹篾；东西两边每两行之间留一道口 ————————————
   {
+    const gates = mumLanes(SITE.mums), gap = (side: number, z: number) => (side === 1 || side === 3) && gates.some((g) => Math.abs(z - (side === 1 ? g.e : g.w)) < 0.42);
     const m = SITE.mums, per: Array<[number, number, number, number]> = [[m.x0, m.z0, m.x1, m.z0], [m.x1, m.z0, m.x1, m.z1], [m.x1, m.z1, m.x0, m.z1], [m.x0, m.z1, m.x0, m.z0]];
     per.forEach(([xa, za, xb, zb], side) => {
       const len = Math.hypot(xb - xa, zb - za);
       for (let t = R.r(0, 0.2); t < len; t += R.r(0.26, 0.5)) {
         if (R() < 0.1) continue;
         const x = xa + ((xb - xa) * t) / len + R.pm(0.05), z = za + ((zb - za) * t) / len + R.pm(0.05);
-        b.add('stone', at(flatRock(700 + side * 40 + Math.round(t * 7), R.r(0.09, 0.17), R.r(0.06, 0.12), R.r(0.07, 0.12), 1), x, Y - 0.005, z, R() * 6.28));
+        const rock = at(flatRock(700 + side * 40 + Math.round(t * 7), R.r(0.09, 0.17), R.r(0.06, 0.12), R.r(0.07, 0.12), 1), x, Y - 0.005, z, R() * 6.28);
+        if (!gap(side, z)) b.add('stone', rock);
       }
       if (side === 1 || side === 2) {
         const ux = (xb - xa) / len, uz = (zb - za) / len;
@@ -258,17 +261,18 @@ export function buildYard(c: Ctx): void {
           const hh = 0.2 + R.pm(0.03), w2 = 0.15, pts: V3[] = [];
           for (let i = 0; i <= 6; i++) { const u = i / 6, s = -w2 + 2 * w2 * u; pts.push(v3(xa + ux * (t + s) + R.pm(0.004), Y - 0.02 + (hh + 0.02) * Math.sin(Math.PI * u), za + uz * (t + s) + (side === 1 ? 0.07 : 0.07) * (side === 1 ? 1 : 1) * 0)); }
           const off = side === 1 ? [0.09, 0] : [0, 0.09];
+          if (gap(side, za + uz * t)) continue;
           b.add('bamboo', tube(pts, 0.006, 4).translate(off[0], 0, off[1]));
         }
       }
     });
     // 圃边：一只木桶（可提），桶沿搭一把葫芦瓢（可拿）
-    const px = m.x1 + 0.45, pz = m.z0 + 2.9, bh = 0.29;
+    const px = m.x1 + 0.45, pz = m.z0 + 2.25, bh = 0.29;
     const pg = bucketGeo(0.135, 0.16, bh, seg(12)).map((g) => g.translate(0, -0.47, 0));
     pg.push(dye(cyl(0.142, 0.142, 0.004, seg(12)).translate(0, -0.47 + 0.2, 0), [0.66, 0.74, 0.8], 1.5));
     // 提梁：两只耳、一道弯梁
     pg.push(dye(tube([v3(-0.158, -0.2, 0), v3(-0.15, -0.08, 0), v3(-0.08, -0.012, 0), v3(0, 0, 0), v3(0.08, -0.012, 0), v3(0.15, -0.08, 0), v3(0.158, -0.2, 0)], 0.009, 5), INK.bamboo, 1.6));
-    const pail = c.part('pail', 'obj', pg, v3(px, Y + 0.47, pz), new THREE.Euler(0, 0.5, 0));
+    const pail = c.part('pail', 'obj', pg, v3(px, Y + 0.47, pz), new THREE.Euler(0, Math.PI / 2 - 0.1, 0));
     pail.userData = { bottom: -0.47, rim: -0.18, r: 0.16 };
     const gd: Geo[] = [];
     // 葫芦瓢：半个葫芦，细的一头是柄。原点在柄上

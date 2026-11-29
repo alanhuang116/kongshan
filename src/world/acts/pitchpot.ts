@@ -139,7 +139,7 @@ export function create(k: Anlewo): Act | null {
     if (Math.abs(Math.abs(c) - POT.earX) < POT.ear - 0.002) return { ok: true, tag: '对着壶耳', sub: '力道略小些' };
     return c > 0 ? { ok: false, tag: '偏左', sub: kb ? '按 →' : '往右拖' } : { ok: false, tag: '偏右', sub: kb ? '按 ←' : '往左拖' };
   };
-  const method = () => (kb ? '← → 瞄准壶口，按住空格蓄力，指针走进「正好」那段就松手' : '左右拖画面瞄准，按住「投」蓄力，指针走进「正好」那段就松手');
+  const method = () => (kb ? '← → 瞄准壶口，按住空格蓄力，针走进「正好」便松手' : '左右拖画面瞄准，按住「投」蓄力，针走进「正好」便松手');
   const keys = [{ key: '← →', label: '瞄准' }, { key: '空格', label: '按住蓄力，松手投' }];
   /** 签：瞄着时在壶上说瞄得怎样；投出去落定了，在落下的地方（中了在壶上）说结果 */
   const tagNow = () => {
@@ -154,7 +154,7 @@ export function create(k: Anlewo): Act | null {
   const view = (now = false) => {
     const a = cur >= 0 ? A[cur] : null;
     if ((phase === 'aim' || phase === 'charge') && a) zoneNow = zone(a.w);
-    const hint = phase === 'charge' ? '指针走进「正好」那段就松手' : last || (fb ? `上一支${fb.word}：${fb.advice}` : method());
+    const hint = phase === 'charge' ? '针走进「正好」便松手' : last || (fb ? `上一支${fb.word}：${fb.advice}` : method());
     put({
       kind: 'pitchpot', title: '投壶', count: thrown, total: ARROW.n, hint, aim: Math.round((aim + sway) * 1e4) / 1e4,
       meter: { v: power, lo: zoneNow ? zoneNow[0] : undefined, hi: zoneNow ? zoneNow[1] : undefined, label: '力道' },
@@ -180,7 +180,7 @@ export function create(k: Anlewo): Act | null {
       // 镜头：投的人右肩后头，低低地看着壶
       const c = V(stand.x, gy, stand.z);
       k.nav.setPose({ pos: c.clone().addScaledVector(dir, -2.5).addScaledVector(right, 1.65).add(V(0, 2.15, 0)), look: P.clone().add(V(0, 0.28, 0)).addScaledVector(dir, -0.55), fov: 34, yaw: 10, up: 6, down: 6 }, 1.6);
-      fresh('先把十二支矢从壶里抽出来');
+      fresh('先把十二支矢从壶中抽出');
       window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKey); window.addEventListener('blur', onBlur);
     },
     exit() {
@@ -289,20 +289,20 @@ export function create(k: Anlewo): Act | null {
     if (!a || a.s !== 'bounce') return;
     a.s = 'bundle'; a.open = false; thrown--; xiao = true; forced = i; fall = null;
     sfx(k, 'catch', { vel: 0.5 });
-    last = '接住了！再投，中了是骁箭';
+    last = '接住了！再投中便是骁箭';
     k.buzz(12);
     put({ hint: last, count: thrown, tags: [], hold: undefined }, true);
   }
   /** 没中的那一支：落在哪、为什么、下一支怎么改 */
   function judge(a: Arrow): Verdict {
     const c = a.cross ?? rel(a.p.x, a.p.z), side = Math.abs(c.across) > Math.abs(c.along) * 0.9;
-    const left = { code: 'left' as const, word: '偏左了', advice: kb ? '按 → 往右瞄一点' : '往右拖一点再投', tag: '偏左', sub: '往右瞄' };
-    const rightV = { code: 'right' as const, word: '偏右了', advice: kb ? '按 ← 往左瞄一点' : '往左拖一点再投', tag: '偏右', sub: '往左瞄' };
-    const far = { code: 'far' as const, word: '力大了', advice: '指针过了「正好」那段才松手', tag: '远了', sub: '力大了' };
-    const near = { code: 'near' as const, word: '力小了', advice: '指针还没走到「正好」那段就松了手', tag: '近了', sub: '力小了' };
+    const left = { code: 'left' as const, word: '偏左了', advice: kb ? '按 → 往右瞄些' : '往右拖些再投', tag: '偏左', sub: '往右瞄' };
+    const rightV = { code: 'right' as const, word: '偏右了', advice: kb ? '按 ← 往左瞄些' : '往左拖些再投', tag: '偏右', sub: '往左瞄' };
+    const far = { code: 'far' as const, word: '力大了', advice: '针过了「正好」才松手', tag: '远了', sub: '力大了' };
+    const near = { code: 'near' as const, word: '力小了', advice: '针未到「正好」便松了手', tag: '近了', sub: '力小了' };
     if (a.why === 'rim' || a.why === 'ear') {
       const how = side ? (c.across > 0 ? '稍偏左' : '稍偏右') : c.along > 0 ? '力稍大' : '力稍小';
-      return { code: 'rim', word: a.why === 'ear' ? '碰着壶耳弹开了' : '碰着壶口沿弹开了', advice: `差一点点，${how}`, tag: '差一点', sub: how };
+      return { code: 'rim', word: a.why === 'ear' ? '碰着壶耳弹开了' : '碰着壶口弹开了', advice: `只差一点，${how}`, tag: '差一点', sub: how };
     }
     if (a.why === 'body') return { ...near, word: '力小了，碰在壶腹上' };
     // 瞄的是壶耳、从耳边擦过去的
@@ -310,7 +310,7 @@ export function create(k: Anlewo): Act | null {
     if (e && Math.abs(Math.abs(e.across) - POT.earX) < POT.ear + 0.02 && Math.abs(e.along) < 0.1) {
       const dl = e.across - Math.sign(e.across) * POT.earX;
       const how = Math.abs(dl) > Math.abs(e.along) ? (dl > 0 ? '稍偏左' : '稍偏右') : e.along > 0 ? '力稍大' : '力稍小';
-      return { code: 'rim', word: '擦着壶耳过去了', advice: `差一点点，${how}`, tag: '擦耳', sub: how };
+      return { code: 'rim', word: '擦着壶耳飞过', advice: `只差一点，${how}`, tag: '擦耳', sub: how };
     }
     if (side && Math.abs(c.across) > POT.r * 0.8) return c.across > 0 ? left : rightV;
     // 顺着投的方向：远了还是近了（松手时指针在段外，就照指针说）
@@ -336,17 +336,17 @@ export function create(k: Anlewo): Act | null {
     results.push(word);
     fall = null; potSay = null;
     if (got) {
-      fb = { code: ear ? 'ear' : 'in', word: '中了', advice: '照这样再投一支', tag: ear ? '贯耳' : '中', sub: `${cn(got)}筭` };
+      fb = { code: ear ? 'ear' : 'in', word: '中了', advice: '照此再投一支', tag: ear ? '贯耳' : '中', sub: `${cn(got)}筭` };
       potSay = { tag: fb.tag, sub: fb.sub };
-      last = `中！${word}，${cn(got)}筭（共${cn(score)}筭）`;
+      last = `中！${word}，${cn(got)}筭，共${cn(score)}筭`;
     } else if (how === 'lean') {
-      fb = { code: 'lean', word: '倚竿', advice: '斜倚在壶口，差一点点', tag: '倚竿', sub: '不计筭' };
+      fb = { code: 'lean', word: '倚竿', advice: '斜倚壶口，只差一点', tag: '倚竿', sub: '不计筭' };
       potSay = { tag: fb.tag, sub: fb.sub };
-      last = '倚竿：斜倚在壶口，不计筭';
+      last = '倚竿，斜倚壶口，不计筭';
     } else {
       fb = judge(a);
       fall = { x: a.p.x, z: a.p.z, t: 0, tag: fb.tag, sub: fb.sub };
-      last = `不中：${fb.code === 'far' ? '力大了，越过了壶' : fb.code === 'near' && a.why !== 'body' ? '力小了，没到壶' : fb.word}`;
+      last = `不中，${fb.code === 'far' ? '力大了，越过了壶' : fb.code === 'near' && a.why !== 'body' ? '力小了，没到壶' : fb.word}`;
     }
     put({ hint: last, count: thrown, tags: tagNow(), result: fb.code }, true);
   }
@@ -357,7 +357,7 @@ export function create(k: Anlewo): Act | null {
     record(full);
     // 投满十二支的一局上榜（几筭）
     report(k, 'pitchpot', score);
-    const verdict = full ? '十二支都中：全壶。' : lose ? '十二支一支未中：败壶。' : `中了${cn(hits)}支，共${cn(score)}筭。`;
+    const verdict = full ? '十二支皆中，是为全壶。' : lose ? '十二支一支未中，是为败壶。' : `中了${cn(hits)}支，共${cn(score)}筭。`;
     set({
       kind: 'pitchpot', title: '投壶', count: thrown, total: ARROW.n, done: true,
       text: `${verdict}${earN ? `其中贯耳${cn(earN)}支。` : ''}\n「是故投壶可以治心，可以修身，可以为国，可以观人。」`,
@@ -370,7 +370,7 @@ export function create(k: Anlewo): Act | null {
     const better = r.best == null || score > r.best;
     playSet(k, 'pot', { ...r, n: (r.n ?? 0) + 1, best: better ? score : r.best, full: (r.full ?? 0) + (full ? 1 : 0), ears: (r.ears ?? 0) + earN });
     k.log({ kind: 'play', text: full ? '投壶，全壶' : `投壶，得${cn(score)}筭` });
-    if (better && (r.best ?? 0) > 0) k.note(`投壶得${cn(score)}筭，比以往都多`);
+    if (better && (r.best ?? 0) > 0) k.note(`投壶得${cn(score)}筭，胜过往日`);
   }
 
   // —— 淡墨点：瞄着时地上一溜（矢要走的方向），蓄力时空中一道弧（这一下的去处），落下的地方一圈 ——
@@ -515,7 +515,7 @@ export function create(k: Anlewo): Act | null {
     a.p.set(x, Math.max(a.p.y, P.y + POT.h * 0.85), z);
     launch(a);
     sfx(k, 'potRim', { vel: 0.55, x: P.x, z: P.z });
-    if (back) { catchable = i; catchT = 0.95; put({ hint: '反跃回来了——快接！', hold: { id: 'catch', label: '接' }, tags: [] }, true); }
+    if (back) { catchable = i; catchT = 0.95; put({ hint: '箭反跃回来，快接！', hold: { id: 'catch', label: '接' }, tags: [] }, true); }
   }
   return act;
 }

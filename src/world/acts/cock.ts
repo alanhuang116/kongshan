@@ -7,6 +7,8 @@
  *   一个人来：村里的后生蹲在对面，他的鸡怎么出招看他（种子定，偏爱克你上一招）。
  *   同游时近处有人：「邀某某斗鸡」，他应了就蹲到对面；两边各自出招，都出了才一起亮出来（谁先出谁后出，对面都看不见），
  *   一边十二秒没出就替他出一招（他自己那边替的，两边一样）；他走了、久不应，就收场，鸡还给二郎。
+ *   天黑了村里人都歇了（play/games/hours.ts）：只能与同游的人斗，园里没有别人时这件事就不出；正斗着的斗完为止。
+ *   夜里他走了，没有人接：还没分出高下的这一场不记，两只鸡回罩里歇着。
  * 规矩在 play/games/cock.ts，鸡与场在 play/cock.ts。胜一场记一场（榜 'cock'：一共胜过几场）。
  */
 import * as THREE from 'three';
@@ -14,7 +16,8 @@ import type { Anlewo } from '../Anlewo';
 import type { Act } from './types';
 import { COCKS, Roosters, ringGeo } from '../play/cock';
 import { COST, DODGE, MOVE_NAME, PECK, POUNCE, apply, can, fresh, legal, pick, resolve, verdict, type Bird, type Clash, type Move } from '../play/games/cock';
-import { Match, inboxChoices, inviteChoices } from '../play/games/match';
+import { Match } from '../play/games/match';
+import { companyChoices, companyWatch, nightLine, offerNow } from '../play/games/hours';
 import { DEBUG, Partner, afterFrame, cn, pickWho, rankText, shunning, type Who } from '../play/games/kit';
 import { hash } from '../play/games/dice';
 import '../play/games/boards';
@@ -60,12 +63,20 @@ export function create(k: Anlewo): Act | null {
   const keep = shunning(3);
   const match = new Match('cock', 'cock', {
     range: 26,
-    invited: (fr, label) => { k.note(`${label}邀你斗鸡——到土地庙南边的场子，点「斗鸡」应邀`, 'net'); if (k.act === act && (phase === 'hold' || phase === 'end')) intro(); },
+    invited: (fr, label) => { k.note(`${label}邀你斗鸡。到土地庙南边的场上，点「斗鸡」应邀`, 'net'); if (k.act === act) refresh(); },
     start: (_peer, side) => startMatch(side),
     msg: (op, d) => onMsg(op, d),
     end: (why, label) => endMatch(why, label),
   });
-  const foeName = () => (match.cur ? match.label(match.peer) : partner?.name ?? '二郎');
+  /** 方才那一位（都走了的时候还要说到他） */
+  let lastFoe = '';
+  const foeName = () => (match.cur ? match.label(match.peer) : partner?.name ?? (lastFoe || '二郎'));
+  /** 夜里对面走了（「某某走了」「某某久不应」）：等正对上的这一下看完再收场 */
+  let gone = '';
+  /** 谁可以邀、天黑没黑变了：开头、完了的面板跟着换 */
+  const watch = companyWatch(k, match);
+  /** 夜里没有人陪、也还没邀到人：两只鸡都在罩里，手里不抱 */
+  const bare = () => !partner && !match.cur && (phase === 'hold' || phase === 'end') && offerNow(k) !== 'folk';
   /** 「赤羽」「芦花」：第 i 只（i 是西、东） */
   const cockName = (i: number) => COCKS[i].name;
 
@@ -74,6 +85,7 @@ export function create(k: Anlewo): Act | null {
     if (partner) return;
     const o = (1 - me) as 0 | 1, h = HANDLER[o];
     const who = pickWho(k, HANDLERS, RING.x, RING.z);
+    lastFoe = who.name;
     partner = new Partner(k, who, walkIn ? { x: h.x + 3, z: h.z - 3.5, yaw: Math.PI } : h);
     if (walkIn) partner.walkTo(h.x, h.z, () => partner?.turnTo(h.yaw)); else partner.turnTo(h.yaw);
   };
@@ -105,21 +117,34 @@ export function create(k: Anlewo): Act | null {
     const sub = !ok ? '力不足' : m === DODGE ? '缓一口气' : `费力${cn(COST[m])}`;
     return { id: `m${m}`, label: MOVE_NAME[m], sub, off: !ok || undefined };
   });
+  const waiting = () => (match.out ? `已邀${match.label(match.out.to)}，静候回音。` : '');
   const intro = () => {
-    phase = 'hold'; t = 0;
-    const others = match.cur ? [] : [...inboxChoices(match, '斗鸡'), ...inviteChoices(match, '斗鸡')];
-    const waiting = match.out ? `已邀${match.label(match.out.to)}，等他应。` : '';
+    phase = 'hold'; t = 0; watch.mark();
+    const folk = offerNow(k) === 'folk';
+    const others = match.cur ? [] : companyChoices(match, '斗鸡');
+    const rule = '两只鸡都好斗，只比斗志，不见血。每回合各出一招：扑压得住啄，啄赶得上闪，闪躲得开扑。';
     set({
       kind: 'cock', title: '斗鸡',
-      text: `${foeName()}把赤羽递给你，自己抱着芦花。两只都是好斗的鸡，只是斗志高低，不见血。一回合各出一招：扑压得住啄，啄啄得着闪，闪让得开扑。${waiting}`,
-      choices: [{ id: 'go', label: '下场', main: !match.inbox }, ...others, { id: 'done', label: '罢' }],
+      // 天黑了没有村里人陪：只能邀同游的人（没有「下场」）
+      text: folk ? `${foeName()}把赤羽递给你，自己抱起芦花。${rule}${waiting()}` : `二郎的赤羽、芦花在罩里歇着。${rule}\n${waiting() || nightLine(match, '斗鸡')}`,
+      choices: [...(folk ? [{ id: 'go', label: '下场', main: !match.inbox }] : []), ...others, { id: 'done', label: '罢' }],
     });
+  };
+  /** 天黑了：陪斗的人抱起鸡回家去（正斗着的不管，斗完再说） */
+  const sendHome = () => { if (partner && !match.cur && offerNow(k) !== 'folk') { k.note(`天黑了，${partner.name}回家去了`); dropPartner(); } };
+  /** 开头、完了的面板照此刻重排（谁可以邀、谁邀着自己、天黑天亮变了） */
+  const refresh = () => {
+    if (phase !== 'hold' && phase !== 'end') return;
+    sendHome();
+    if (phase === 'end') { endView(); return; }
+    if (!match.cur && !match.inbox && offerNow(k) === 'folk') ensurePartner(true);
+    intro();
   };
   const chooseView = () => {
     const left = clamp(1 - chooseT / CHOOSE_S);
     // 斗起来面板收紧（贴底一条，三招排成一行）：场子让出来，小屏上三招也都看得见
-    if (phase === 'choose') set({ kind: 'cock', title: '斗鸡', count: round + 1, compact: true, hint: `第${cn(round + 1)}回合，出一招`, text: line || `${cockName(me)}${status(me)}；${cockName(1 - me)}${status(1 - me)}。`, choices: [...moveChoices(), { id: 'done', label: '罢' }], progress: left, tags: tags() });
-    else if (phase === 'waitFoe') set({ kind: 'cock', title: '斗鸡', count: round + 1, compact: true, hint: `已出：${MOVE_NAME[moves[me]]}。等${foeName()}出招`, text: line || `第${cn(round + 1)}回合。`, progress: left, tags: tags(), choices: [{ id: 'done', label: '罢' }] });
+    if (phase === 'choose') set({ kind: 'cock', title: '斗鸡', count: round + 1, compact: true, hint: `第${cn(round + 1)}回合，请出招`, text: line || `${cockName(me)}${status(me)}；${cockName(1 - me)}${status(1 - me)}。`, choices: [...moveChoices(), { id: 'done', label: '罢' }], progress: left, tags: tags() });
+    else if (phase === 'waitFoe') set({ kind: 'cock', title: '斗鸡', count: round + 1, compact: true, hint: `你出了${MOVE_NAME[moves[me]]}，等${foeName()}出招`, text: line || `第${cn(round + 1)}回合。`, progress: left, tags: tags(), choices: [{ id: 'done', label: '罢' }] });
   };
 
   // —— 鸡怎么动 ——
@@ -141,10 +166,13 @@ export function create(k: Anlewo): Act | null {
 
   // —— 一场怎么走 ——
   const freshMatch = (s: number) => {
+    gone = '';
+    // 没抱在手里的（夜里还在罩里的）：进场时再放下
+    for (const r of R) if (!r.held) r.hidden = true;
     seed = s; round = 0; birds[0] = fresh(); birds[1] = fresh(); last[0] = last[1] = -1; line = ''; result = null; clash = null; early.clear();
     phase = 'enter'; t = 0;
     sfx(k, 'flap', { vel: 0.4, x: RING.x, z: RING.z });
-    set({ kind: 'cock', title: '斗鸡', hint: '两人蹲下，把鸡放进场里', tags: [] });
+    set({ kind: 'cock', title: '斗鸡', hint: '两人蹲下，把鸡放入场中', tags: [] });
   };
   const startRound = () => {
     moves[0] = moves[1] = -1; chooseT = 0; phase = 'choose'; t = 0;
@@ -171,12 +199,12 @@ export function create(k: Anlewo): Act | null {
   const clashWords = (c: Clash): string => {
     const A = cockName(0), B = cockName(1), w = c.win > 0 ? A : B, l = c.win > 0 ? B : A;
     switch (c.kind) {
-      case 'pounce': return `${w}腾身一扑，正压在${l}的颈上；${l}退了两步。`;
-      case 'peck': return `${l}往旁边一让，${w}伸颈一啄，啄个正着。`;
-      case 'dodge': return `${l}扑过来，${w}侧身一让——扑了个空，落地一个踉跄。`;
+      case 'pounce': return `${w}腾身一扑，正压住${l}的颈子，${l}连退两步。`;
+      case 'peck': return `${l}往旁一闪，${w}伸颈便啄，啄个正着。`;
+      case 'dodge': return `${l}腾空扑来，${w}侧身让过。这一扑落了空，着地一个踉跄。`;
       case 'pecks': return c.win ? `两只对啄，你来我往，${w}力足，占了上风。` : '两只对啄，你来我往，不分上下。';
-      case 'clash': return `两只同时腾起，在半空撞在一处——${w}落得稳些。`;
-      default: return '两只绕着场子转，谁也不先动，各自缓了一口气。';
+      case 'clash': return `两只一齐腾起，半空撞作一处，${w}落得稳些。`;
+      default: return '两只绕场打转，都不肯先动，各缓了一口气。';
     }
   };
   const afterClash = () => {
@@ -186,16 +214,38 @@ export function create(k: Anlewo): Act | null {
     round++;
     result = verdict(birds[0], birds[1], round);
     if (result != null) { phase = 'over'; t = 0; overStart(); return; }
+    if (gone) { stopFight(); return; }
     startRound();
   };
   const overStart = () => {
     const draw = result === 0, W = result === 1 ? 0 : 1, L = 1 - W;
     if (!draw) { sfx(k, 'rooster', { vel: 0.6, x: R[W].x, z: R[W].z, delay: 0.6 }); sfx(k, 'flap', { vel: 0.6, x: R[L].x, z: R[L].z }); }
-    set({ kind: 'cock', title: '斗鸡', compact: true, text: draw ? '九个回合斗下来，两只气力相当，各自收了颈羽。' : `${cockName(L)}颈羽一落，掉头扑着翅膀跑开了。${cockName(W)}引颈一啼。`, tags: tags() });
+    set({ kind: 'cock', title: '斗鸡', compact: true, text: draw ? '斗满九个回合，两只气力相当，各自收了颈羽。' : `${cockName(L)}颈羽一塌，扑着翅膀掉头便跑。${cockName(W)}引颈长啼。`, tags: tags() });
   };
   let againLater: number | null = null;
+  /** 这一场的结果（已经记过账，面板重排时照着写，不再记一遍） */
+  let ended: { text: string; done: boolean; brief?: boolean } | null = null;
+  const endView = () => {
+    if (!ended) return;
+    watch.mark();
+    const again = !!match.cur || offerNow(k) === 'folk', others = match.cur ? [] : companyChoices(match, '斗鸡');
+    set({
+      kind: 'cock', title: '斗鸡', done: ended.done,
+      text: [ended.text, again ? '' : waiting() || nightLine(match, '斗鸡', ended.brief)].filter(Boolean).join('\n'),
+      tags: tags(),
+      choices: [...others.filter((c) => !c.id.startsWith('inv:')), ...(again ? [{ id: 'again', label: '再斗一场', main: !match.inbox }] : []), ...others.filter((c) => c.id.startsWith('inv:')), { id: 'done', label: '罢' }],
+    });
+  };
+  /** 夜里对面走了，没有人接：还没分出高下的这一场不记，两只鸡回罩里歇着 */
+  const stopFight = () => {
+    const who = gone;
+    gone = ''; clash = null; result = null; phase = 'end'; t = 0;
+    ended = { done: false, brief: true, text: `${who}。夜里无人接斗，这一场未分高下，不记。两只鸡回罩里歇下了。` };
+    endView();
+  };
   const finish = () => {
-    phase = 'end';
+    const left = gone;
+    phase = 'end'; gone = '';
     if (againLater != null && match.cur) { const add = againLater; againLater = null; window.setTimeout(() => { if (phase === 'end' && match.cur) freshMatch(match.seed + add); }, 2200); }
     const won = result === (me === 0 ? 1 : -1), draw = result === 0;
     const mem = k.mem.get<{ wins?: number; n?: number }>('games', {}) as Record<string, unknown>;
@@ -203,24 +253,23 @@ export function create(k: Anlewo): Act | null {
     const wins = (rec.wins ?? 0) + (won ? 1 : 0);
     k.mem.patch('games', { cock: { wins, n: (rec.n ?? 0) + 1 } });
     let rankLine = '';
-    if (won) { const r = report(k, 'cock', wins); rankLine = `胜过${cn(wins)}场，${rankText(r.rank)}。`; }
+    if (won) { const r = report(k, 'cock', wins); rankLine = `共胜${cn(wins)}场，${rankText(r.rank)}。`; }
     k.log({ kind: 'play', text: won ? '斗鸡，胜了一场' : draw ? '斗鸡，和了' : '斗鸡，输了一场' });
-    const foe = foeName();
-    set({
-      kind: 'cock', title: '斗鸡', done: won,
-      text: `${won ? `${cockName(me)}胜了。${foe}笑着把${cockName(1 - me)}抱回去理毛。` : draw ? '和了。两人各抱各的鸡。' : `${cockName(1 - me)}胜了。${foe}朝你一笑：「再来一场？」`}\n${rankLine}`,
-      tags: tags(),
-      choices: [{ id: 'again', label: '再斗一场', main: true }, ...(match.cur ? [] : inviteChoices(match, '斗鸡')), { id: 'done', label: '罢' }],
-    });
+    const foe = foeName(), more = !!match.cur || offerNow(k) === 'folk';
+    // （夜里分出高下的那一下对面走了：照样记，说一声他走了；天黑了陪斗的人把鸡放回罩里回家）
+    const tail = left ? `${left}。` : won ? `${foe}笑着把${cockName(1 - me)}抱回去理毛。` : `${foe}朝你一笑${more ? '：「再来一场？」' : '，把鸡放回罩里，回家去了。'}`;
+    ended = { done: won, text: `${draw ? `和了。${left ? `${left}。` : '两人各抱起一只。'}` : `${cockName(won ? me : 1 - me)}胜了。${tail}`}${rankLine ? `\n${rankLine}` : ''}` };
+    sendHome();
+    endView();
   };
 
   // —— 同游 ——
   const startMatch = (side: 0 | 1) => {
     dropPartner();
-    me = side;
+    me = side; lastFoe = match.label(match.peer);
     const h = HANDLER[me];
     if (k.act === act) { k.player.settleAt(h.x, h.z); k.player.faceTo = h.yaw; camTo(); }
-    k.note(`与${match.label(match.peer)}斗鸡：你抱${cockName(me)}`, 'net');
+    k.note(`与${match.label(match.peer)}斗鸡，你抱${cockName(me)}`, 'net');
     freshMatch(match.seed);
   };
   const onMsg = (op: number, d: number[]) => {
@@ -239,10 +288,13 @@ export function create(k: Anlewo): Act | null {
     const words: Record<string, string> = { left: `${label}走了`, quit: `${label}不斗了`, timeout: `${label}久不应`, declined: `${label}谢绝了`, busy: `${label}正忙` };
     k.note(words[why] ?? `${label}走了`, 'net');
     if (k.act !== act) return;
-    if (phase === 'hold' || phase === 'end') { intro(); return; }
+    // 谢绝了、正忙：只是那一封邀请作罢，这边照旧；开头、完了的时候走了：面板重排
+    if (why === 'declined' || why === 'busy' || phase === 'hold' || phase === 'end') { refresh(); return; }
+    // 夜里没有村里人来接：正对上的这一下看完，还没分出高下就收场（分出来了的照样记）
+    if (offerNow(k) !== 'folk') { gone = words[why] ?? `${label}走了`; if (phase !== 'clash' && phase !== 'over') stopFight(); return; }
     // 斗到一半对面走了：二郎来接过他的鸡，这一场照样斗完
     ensurePartner(true);
-    k.note(`${partner?.name}过来接过鸡：「我替他斗完」`);
+    k.note(`${partner?.name}上前接过鸡：「剩下的，我来斗」`);
     const o = 1 - me;
     if ((phase === 'choose' || phase === 'waitFoe') && moves[o] < 0) { moves[o] = pick(birds[o], birds[me], last[me], seed, round, o, 0.55); if (moves[me] >= 0) reveal(); }
   };
@@ -253,7 +305,9 @@ export function create(k: Anlewo): Act | null {
     k.nav.setPose({ pos: V(RING.x + 0.3, gy + (tall ? 1.9 : 1.35), RING.z + (tall ? 4.9 : 3.5)), look: V(RING.x, gy + 0.2, RING.z), fov: tall ? 54 : 40, yaw: 10, up: 6, down: 6 }, 1.4);
   };
 
-  const act: Act = {
+  const act: Act & { on(): boolean } = {
+    // 天黑了、园里又没有别人：不出（有人邀着自己时照样出，好应邀）
+    on: () => k.act === act || !!match.inbox || offerNow(k) !== 'none',
     id: 'cock', name: '斗鸡', anchor: V(RING.x, gy + 0.9, RING.z - 2.15), radius: 3.0, state, noZoom: true,
     get spot() {
       // 西边的蹲处有人了（同游的人在这里斗），就到东边
@@ -267,7 +321,8 @@ export function create(k: Anlewo): Act | null {
       me = Math.hypot(p.pos.x - HANDLER[1].x, p.pos.z - HANDLER[1].z) < Math.hypot(p.pos.x - HANDLER[0].x, p.pos.z - HANDLER[0].z) ? 1 : 0;
       p.av.setHands('free');
       camTo();
-      if (!match.inbox) ensurePartner(true);
+      gone = ''; ended = null;
+      if (!match.inbox && offerNow(k) === 'folk') ensurePartner(true);
       intro();
     },
     exit() {
@@ -275,17 +330,18 @@ export function create(k: Anlewo): Act | null {
       const av = k.player.av; av.reach('L', null); av.reach('R', null); av.lookAt(null);
       dropPartner();
       for (const r of R) { r.hidden = true; r.held = null; }
-      phase = 'off';
+      phase = 'off'; gone = ''; ended = null;
       keep.off();
     },
     update(dt) {
       t += dt; flush();
+      if ((phase === 'hold' || phase === 'end') && watch.step(dt)) refresh();
       const av = k.player.av, h = HANDLER[me];
       keep.set(0, h.x, h.z, 0.6);
       keep.set(2, RING.x, RING.z, RING.r + 0.3);
       if (phase === 'hold' || phase === 'end') {
         if (av.pose !== 'stand') av.setPose('stand', 0.8);
-        holdIn(me, av, k.player.yaw);
+        if (bare()) { av.reach('L', null); av.reach('R', null); } else holdIn(me, av, k.player.yaw);
       } else if (phase === 'off') { /* 无 */ }
       else {
         if (av.pose !== 'crouch') av.setPose('crouch', 0.7);
@@ -305,7 +361,7 @@ export function create(k: Anlewo): Act | null {
         chooseT += dt;
         if (Math.floor(chooseT * 4) !== Math.floor((chooseT - dt) * 4)) put({ progress: clamp(1 - chooseT / CHOOSE_S) });
         // 到时候了还没出：替自己出一招（同游时对面那边也是这么替他的）
-        if (phase === 'choose' && chooseT > CHOOSE_S) { line = '想得太久——鸡自己出了一招。'; choose(pick(birds[me], birds[1 - me], last[1 - me], seed, round, me, 0.4)); }
+        if (phase === 'choose' && chooseT > CHOOSE_S) { line = '迟疑太久，鸡自己出了招。'; choose(pick(birds[me], birds[1 - me], last[1 - me], seed, round, me, 0.4)); }
         // 对面久不出：多等一会儿再收场（对面那边会替他出，这里收不到就是断了）
         if (phase === 'waitFoe' && chooseT > CHOOSE_S + 14 && match.cur) { const label = match.label(match.peer); match.leave(); endMatch('timeout', label); }
       } else if (phase === 'clash') {
@@ -315,14 +371,17 @@ export function create(k: Anlewo): Act | null {
       }
     },
     cmd(c) {
-      if (c === 'go' && phase === 'hold') { match.cancel(); ensurePartner(true); freshMatch(hash(Date.now() & 0xffff, 5)); }
-      else if (c.startsWith('m') && c.length === 2) choose(Number(c[1]));
+      if (c === 'go' && phase === 'hold') {
+        if (offerNow(k) !== 'folk') { refresh(); return; }
+        match.cancel(); ensurePartner(true); freshMatch(hash(Date.now() & 0xffff, 5));
+      } else if (c.startsWith('m') && c.length === 2) choose(Number(c[1]));
       else if (c === 'again' && phase === 'end') {
         if (match.cur) { const add = 1 + (Date.now() % 997); match.send(OP_AGAIN, add); freshMatch(match.seed + add); }
-        else { ensurePartner(true); freshMatch(hash(Date.now() & 0xffff, 6)); }
+        else if (offerNow(k) === 'folk') { ensurePartner(true); freshMatch(hash(Date.now() & 0xffff, 6)); }
+        else refresh();
       } else if (c === 'accept') match.accept();
-      else if (c === 'decline') { match.decline(); intro(); }
-      else if (c.startsWith('inv:')) { const id = Number(c.slice(4)); if (match.invite(id)) { k.note(`邀${match.label(id)}斗鸡，等他应`, 'net'); if (phase === 'hold') intro(); else if (phase === 'end') finish(); } }
+      else if (c === 'decline') { match.decline(); refresh(); }
+      else if (c.startsWith('inv:')) { const id = Number(c.slice(4)); if (match.invite(id)) { k.note(`已邀${match.label(id)}斗鸡，静候回音`, 'net'); refresh(); } }
       else if (c === 'done') k.exitAct();
     },
   };
@@ -385,19 +444,20 @@ export function create(k: Anlewo): Act | null {
       }
     }
   };
+  /** 第 i 只在罩里：慢慢转、点点头 */
+  const inCage = (i: number, time: number) => {
+    const r = R[i];
+    r.hidden = false; r.held = null; r.x = CAGES[i].x; r.z = CAGES[i].z; r.lift = 0; r.lean = 0; r.walk = 0; r.wing = 0; r.flap = 0; r.flare = 0; r.crouch = 0.1;
+    r.yaw = Math.PI * 0.5 * (i ? -1 : 1) + 0.6 * Math.sin(time * 0.21 + i * 3);
+    r.nod = 0.25 * Math.max(0, Math.sin(time * 0.9 + i * 2)) - 0.05; r.neck = 0.05; r.turn = 0.5 * Math.sin(time * 0.53 + i);
+  };
   onFrame(k, 'cock', (dt, time) => {
     if (act !== k.act) {
       // 不斗的时候：两只鸡在罩里（远了不画）
       const near = camFar(k, RING.x, RING.z) < 30;
       if (!near && !caged) { for (const p of leaving) p.update(dt, time); return; }
       caged = near;
-      for (const i of [0, 1]) {
-        const r = R[i];
-        if (!near) { r.hidden = true; continue; }
-        r.hidden = false; r.held = null; r.x = CAGES[i].x; r.z = CAGES[i].z; r.lift = 0; r.walk = 0; r.wing = 0; r.flap = 0; r.flare = 0; r.crouch = 0.1;
-        r.yaw = Math.PI * 0.5 * (i ? -1 : 1) + 0.6 * Math.sin(time * 0.21 + i * 3);
-        r.nod = 0.25 * Math.max(0, Math.sin(time * 0.9 + i * 2)) - 0.05; r.neck = 0.05; r.turn = 0.5 * Math.sin(time * 0.53 + i);
-      }
+      for (const i of [0, 1]) { if (near) inCage(i, time); else R[i].hidden = true; }
       cocks.update(dt, time);
       for (const p of leaving) p.update(dt, time);
       return;
@@ -420,6 +480,7 @@ export function create(k: Anlewo): Act | null {
       partner.update(dt, time);
       keep.set(1, h.x, h.z, 0.6);
     } else if (match.cur && (phase === 'hold' || phase === 'end')) R[1 - me].hidden = true;
+    else if (bare()) { inCage(0, time); inCage(1, time); }
     for (const p of leaving) p.update(dt, time);
     cocks.update(dt, time);
     if (phase === 'clash' || phase === 'over' || phase === 'enter') put({ tags: tags() });

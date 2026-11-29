@@ -1,0 +1,9 @@
+/* 骑牛、骑驴（手机竖着拿）：那块收紧的面板让到摇杆右边、贴着底，不压在「疾」上，也不挡着牲口的腿。
+   （自己走动着做的事，面板本来垫在摇杆上头——「疾」后来挪到了摇杆正上方，正好给压住，点不着。） */
+@media (max-width: 599.98px), not all and (min-aspect-ratio: 23/20) {
+  .act.is-free.is-touch.is-compact[data-kind='ride'] .act-main { left: calc(var(--sal) + clamp(18px, 5vw, 44px) + clamp(108px, 28vw, 132px) + 10px); right: calc(var(--sar) + 10px); bottom: calc(var(--sab) + clamp(14px, 3vh, 26px)); }
+  .act.is-free.is-touch.is-compact[data-kind='ride'] .panel { width: auto; max-width: none; }
+  .act.is-free.is-touch.is-compact[data-kind='ride'] .panel-body { padding: 10px 14px 2px; }
+  .act.is-free.is-touch.is-compact[data-kind='ride'] .panel-foot { padding: 2px 12px 8px; }
+  .act.is-free.is-touch.is-compact[data-kind='ride'] .panel-lead { font-size: 13px; line-height: 1.55; letter-spacing: 0.04em; }
+}

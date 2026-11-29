@@ -81,9 +81,9 @@ export default function Wardrobe() {
 
   const pick = (a: AttireItem) => { setSel(a.id); setMsg(''); setDraft((w) => cleanWear(toggle(w, a))); };
   const wearIt = () => {
-    if (missing.length) { setSel(missing[0].id); setCat(missing[0].cat); setMsg(`还差${qty(missing.length)}样没买：${missing.map((a) => a.name).join('、')}`); return; }
+    if (missing.length) { setSel(missing[0].id); setCat(missing[0].cat); setMsg(`还差${qty(missing.length)}样未买：${missing.map((a) => a.name).join('、')}`); return; }
     k.setWear(draft);
-    addNote('换好了这一身', 'wear');
+    addNote('这一身已换上', 'wear');
     setMsg('');
   };
   const revert = () => { setDraft(k.wear); setSel(null); setMsg(''); };
@@ -91,8 +91,8 @@ export default function Wardrobe() {
     setPaying(true); setMsg('');
     const r = await buy(k, a);
     setPaying(false); setAsk(null);
-    if (r.ok) { setTick((t) => t + 1); addNote(`「${a.name}」收进衣箱了`, 'wear'); }
-    else if (r.why === 'closed') setMsg('付款还没开通：开通以后在这里付（要服务器那边接上收款）。先试穿着看。');
+    if (r.ok) { setTick((t) => t + 1); addNote(`「${a.name}」已收进衣箱`, 'wear'); }
+    else if (r.why === 'closed') setMsg('收款尚未开通，开通后便在这里付。眼下且先试穿。');
     else setMsg(`没付成：${r.why ?? '再试一回'}`);
   };
   const doSwap = () => {
@@ -102,7 +102,7 @@ export default function Wardrobe() {
     k.setPersona({ sex: other, name: tg ? nameOf(tg.me.n) : k.persona.name });
     k.setWear(w);
     setDraft(w); setSel(null); setSwap(false); setCat('yi');
-    addNote(other === 'f' ? '换作了娘子' : '换作了郎君', 'wear');
+    addNote(other === 'f' ? '已换作娘子' : '已换作郎君', 'wear');
   };
 
   return (
@@ -148,12 +148,12 @@ export default function Wardrobe() {
           {changed ? (
             <>
               <button className="key is-main" onClick={wearIt} data-testid="wd-wear"><span>{missing.length ? `穿上（还差${qty(missing.length)}样没买）` : '穿上这一身'}</span></button>
-              <button className="link" onClick={revert} data-testid="wd-revert">换回原来的</button>
+              <button className="link" onClick={revert} data-testid="wd-revert">换回原来那身</button>
             </>
-          ) : <p className="wd-hint">点一样，穿在身上看看；簪、佩再点一下是摘下来。</p>}
+          ) : <p className="wd-hint">点一样便上身试看；簪与佩，再点一下便摘下。</p>}
           {swap ? (
             <p className="wd-swap">
-              换作{sex === 'm' ? '娘子' : '郎君'}？身上换回带着来的那一身，买过的都还在衣箱里。
+              换作{sex === 'm' ? '娘子' : '郎君'}？身上会换回来时那一身，买过的仍在衣箱里。
               <button className="link" onClick={doSwap} data-testid="wd-swap-yes">换</button>
               <button className="link" onClick={() => setSwap(false)}>不换</button>
             </p>
@@ -166,7 +166,7 @@ export default function Wardrobe() {
               <div className="wd-ask-art"><AttireIcon item={ask} /></div>
               <h4>{ask.name}</h4>
               <p className="wd-ask-price">{priceText(ask.price)}</p>
-              <p className="wd-ask-note">{pay ? `用${pay.label ?? '线上付款'}付。付成了收进衣箱，换了地方也穿得出来。` : '付款还没开通：开通以后在这里付（要服务器那边接上收款）。先试穿着看。'}</p>
+              <p className="wd-ask-note">{pay ? `用${pay.label ?? '线上付款'}付。付成便收进衣箱，走到哪里都能穿。` : '收款尚未开通，开通后便在这里付。眼下且先试穿。'}</p>
               <div className="wd-ask-keys">
                 {pay ? <button className="key is-main" disabled={paying} onClick={() => void doBuy(ask)} data-testid="wd-pay"><span>{paying ? '正在付……' : '付款'}</span></button> : null}
                 <button className="link" onClick={() => setAsk(null)} data-testid="wd-ask-close">{pay ? '再想想' : '知道了'}</button>

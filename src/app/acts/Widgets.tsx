@@ -4,6 +4,7 @@ import { cn } from '../calendar';
 import { actCmd, getKs } from '../ks';
 import { GuaGlyph } from '../Gua';
 import { TRIGRAMS } from '../texts';
+import { swallowRelease, useNoGesture } from '../touch';
 import type { Hold, ItemPick, KeyHint, Meter, Tag } from './state';
 
 /**
@@ -35,12 +36,15 @@ export function MeterBar({ m }: { m: Meter }) {
 /**
  * 按住的大键：落在一圈下凹的底座里；按下发 cmd(id, 'down')，松开发 cmd(id, 'up')。键盘上空格同。
  * 手指滑出去、切到别的窗口、这一枚换了 id、整个收起来，都补发一次 'up'——那件事不会以为还按着。
+ * 手指被系统掐断的（来电、系统的手势……），'up' 之前先发一声 cmd('holdcancel', id)：松手就有后果的事可以当作没松手（扬场）。
  */
 /**
  * 转向的两枚键（触屏上摇橹时，state.steer 为真）：按住「左」「右」转，松开回正；两枚都按着时以后按下的那一枚为准。
  * 发给那件事的是 cmd('steer', 'L' | 'R' | 0)。竖屏在提示上面靠左、宽屏在左下——左手转向，右手按「摇」。
  */
 export function SteerKeys() {
+  const box = useRef<HTMLDivElement>(null);
+  useNoGesture(box);
   const down = useRef<Array<'L' | 'R'>>([]);
   const on = (s: 'L' | 'R', v: boolean, el: HTMLElement) => {
     const was = down.current.includes(s);
@@ -61,13 +65,14 @@ export function SteerKeys() {
       <span>{label}</span>
     </button>
   );
-  return <div className="act-steer" role="group" aria-label="转向">{key('L', '左')}{key('R', '右')}</div>;
+  return <div className="act-steer" ref={box} role="group" aria-label="转向">{key('L', '左')}{key('R', '右')}</div>;
 }
 
 export function HoldKey({ hold, kb }: { hold: Hold; kb: boolean }) {
   const ref = useRef<HTMLButtonElement>(null);
-  // 正按着的是哪一枚（id）；没按着是 null
-  const down = useRef<string | null>(null);
+  useNoGesture(ref);
+  // 正按着的是哪一枚（id）；没按着是 null。byHand：是手指、鼠标按着的（不是空格）
+  const down = useRef<string | null>(null), byHand = useRef(false);
   const idRef = useRef(hold.id); idRef.current = hold.id;
   const set = (on: boolean) => {
     if (on) {
@@ -90,7 +95,7 @@ export function HoldKey({ hold, kb }: { hold: Hold; kb: boolean }) {
     const off = () => setRef.current(false);
     const vis = () => { if (document.hidden) off(); };
     window.addEventListener('keydown', kd); window.addEventListener('keyup', ku); window.addEventListener('blur', off); document.addEventListener('visibilitychange', vis);
-    return () => { window.removeEventListener('keydown', kd); window.removeEventListener('keyup', ku); window.removeEventListener('blur', off); document.removeEventListener('visibilitychange', vis); off(); };
+    return () => { window.removeEventListener('keydown', kd); window.removeEventListener('keyup', ku); window.removeEventListener('blur', off); document.removeEventListener('visibilitychange', vis); if (down.current && byHand.current) swallowRelease(); off(); };
   }, []);
   const v = hold.v ?? 0, C = 2 * Math.PI * 45;
   const len = [...hold.label].length;
@@ -98,8 +103,8 @@ export function HoldKey({ hold, kb }: { hold: Hold; kb: boolean }) {
     <div className="hold-base" data-testid="act-hold-base">
       <button
         ref={ref} className={`hold${len > 2 ? ' is-long' : ''}${len > 4 ? ' is-longer' : ''}`} data-testid="act-hold" aria-label={`按住：${hold.label}`}
-        onPointerDown={(e) => { if (e.button !== 0 && e.pointerType === 'mouse') return; e.preventDefault(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* 无妨 */ } set(true); }}
-        onPointerUp={() => set(false)} onPointerCancel={() => set(false)} onLostPointerCapture={() => set(false)}
+        onPointerDown={(e) => { if (e.button !== 0 && e.pointerType === 'mouse') return; e.preventDefault(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* 无妨 */ } byHand.current = true; set(true); }}
+        onPointerUp={() => { byHand.current = false; set(false); }} onPointerCancel={() => { if (down.current) actCmd('holdcancel', down.current); set(false); }} onLostPointerCapture={() => { byHand.current = false; set(false); }}
         onContextMenu={(e) => e.preventDefault()}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) set(true); }} onKeyUp={(e) => { if (e.key === 'Enter') set(false); }}
       >

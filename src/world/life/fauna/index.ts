@@ -74,9 +74,12 @@ export function createFauna(o: FaunaOpts) {
   /** 量着跑一种：花了多少毫秒记进 per（平滑） */
   /** 各种各自出错只停它自己（记三次就不再跑，免得一种的毛病把村里人也拖停） */
   const bad: Record<string, number> = {};
-  /** 手机（低档）上各种隔帧轮着动（一半单帧、一半双帧），没动的那一帧的时长攒到下一回；牛要跟农夫一帧一帧对齐，不隔 */
-  const half = o.q.tier === 'low', acc: Record<string, number> = {};
-  let order = 0;
+  /**
+   * 各种隔帧轮着动（一半单帧、一半双帧），没动的那一帧的时长攒到下一回；牛要跟农夫一帧一帧对齐，不隔。
+   * 低档一直这样；手机不管哪一档，画面跑得快的时候也这样（Ctx.lite 且 Ctx.quick）——省的是处理器，与画质无关
+   */
+  const acc: Record<string, number> = {};
+  let order = 0, half = o.q.tier === 'low';
   const run = (name: string, fn: () => void, c?: Ctx) => {
     if ((bad[name] ?? 0) >= 3) return;
     const slot = order++;
@@ -102,7 +105,7 @@ export function createFauna(o: FaunaOpts) {
     get pv() { return pv; },
     update(c: Ctx, feedAt: { x: number; z: number } | null) {
       const a0 = performance.now();
-      order = 0;
+      order = 0; half = o.q.tier === 'low' || (c.lite === true && c.quick === true);
       // 行者的快慢：从位置差算（跑过鸡群会惊散它们）
       const d = last.x > 1e8 ? 0 : Math.hypot(c.player.x - last.x, c.player.z - last.z);
       last.copy(c.player);

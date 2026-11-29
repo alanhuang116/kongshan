@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { DAXUE_FROM, DAXUE_LINES, LEVELS, LEVEL_AT, levelOf } from '../src/world/play/study/levels';
 import { resolveSeats, seatMsg, readSeatMsg, quizMsg, readQuizMsg, type Wish } from '../src/world/play/study/seats';
-import { DUR, LINES_N, SLOT_MS, T, dayHour, durOf, groupGua, groupLecture, nextGroup, phaseAt, slotOf } from '../src/world/play/study/schedule';
+import { DUR, LINES_N, REAL_RATE, SLOT_MS, SLOW_RATE, T, clockOf, dayHour, durOf, fitsDay, groupGua, groupLecture, lectureEnd, litStep, nextGroup, phaseAt, slotLecture, slotOf, whyNot } from '../src/world/play/study/schedule';
 import { SHUO_PIECES, glossHead, lessonOf, linesOf, moralOf, nextCourse, pairOf, quizOf, scoreOf } from '../src/world/play/study/lesson';
 import { cluster, nearest } from '../src/world/play/study/cluster';
 import { SETTLE, TIERS, YEARS_HUI, fmtSit, hourShi, hourYe, minutes, moonYue, poleAt, precessLong, seasonSui, sitScore, tierAt, tierCap, yearsDing } from '../src/world/play/study/vision';
@@ -109,11 +109,78 @@ describe('讲卦的钟点', () => {
     const nx = nextGroup(night, tz)!;
     expect(nx).not.toBe(null);
     const h = new Date(nx.t0 + tz * 60000).getUTCHours();
-    expect(dayHour(h)).toBe(true);
+    expect(dayHour(h, 'winter')).toBe(true);
     expect(h).toBe(7);
-    expect(dayHour(6.9)).toBe(false);
-    expect(dayHour(17.4)).toBe(true);
-    expect(dayHour(17.5)).toBe(false);
+    // 夜里这一格照样算得出（各人看自己画里是不是白天），只是园中不讲
+    expect(slotLecture(night + 1000)?.slot).toBe(slotOf(night).slot);
+  });
+  it('讲卦的钟点：辰时到申时末，日落得早的季节日落就散', () => {
+    expect(dayHour(6.99, 'summer')).toBe(false);
+    expect(dayHour(7, 'winter')).toBe(true);
+    expect([lectureEnd('spring'), lectureEnd('summer'), lectureEnd('autumn'), lectureEnd('winter')]).toEqual([17.5, 17.5, 17.5, 17]);
+    expect(dayHour(17.4, 'summer')).toBe(true);
+    expect(dayHour(17.5, 'summer')).toBe(false);
+    // 冬天十七点日落：十七点起就不讲了
+    expect(dayHour(16.99, 'winter')).toBe(true);
+    expect(dayHour(17, 'winter')).toBe(false);
+  });
+  it('开讲以前先算好：照此刻时辰走得多快，从头到尾都在白天才开', () => {
+    const at = (hour: number, rate: number, season: 'winter' | 'spring' = 'winter') => fitsDay({ hour, season, rate }, DUR);
+    // 随真的钟点走：一讲两分多钟，十七点前两分多钟还开得成、再晚就不开
+    expect(at(17 - DUR * REAL_RATE - 0.001, REAL_RATE)).toBe(true);
+    expect(at(17 - DUR * REAL_RATE + 0.001, REAL_RATE)).toBe(false);
+    // 「缓」：一讲走一个多钟头；「疾」：走七个多钟头
+    expect(at(15.7, SLOW_RATE)).toBe(true);
+    expect(at(15.9, SLOW_RATE)).toBe(false);
+    expect(at(9.7, 1 / 20)).toBe(true);
+    expect(at(10, 1 / 20)).toBe(false);
+    // 时辰停着：只看此刻是不是白天
+    expect(at(16.99, 0)).toBe(true);
+    expect(at(21, 0)).toBe(false);
+  });
+  it('讲着的：真到了该散的时候才散；夜里不开讲，亮回白天、赶得及讲完的才接着讲', () => {
+    const v = (hour: number, rate = REAL_RATE) => ({ hour, season: 'winter' as const, rate });
+    // 讲到一半把时辰拨快了：照样讲着，到了日落才散
+    expect(litStep(true, v(15, 1 / 20), 60)).toBe(true);
+    expect(litStep(true, v(17), 60)).toBe(false);
+    expect(litStep(true, v(22), 60)).toBe(false);
+    // 夜里：没讲着的不开；拨回白天：剩下的讲得完就接着讲，讲不完的不开
+    expect(litStep(false, v(22), 100)).toBe(false);
+    expect(litStep(false, v(10), 100)).toBe(true);
+    expect(litStep(false, v(16.99), 100)).toBe(false);
+  });
+  it('同游随园中天时：这一格讲不讲，一格里什么时候算都一样（冬天、夏天，各个时区）', () => {
+    for (const day of [Date.UTC(2026, 10, 28), Date.UTC(2026, 5, 28), Date.UTC(2026, 3, 10), Date.UTC(2026, 9, 10)]) for (const tz of [480, -300, 0, 330, 345]) for (let s = 0; s < 144; s++) {
+      const t0 = slotOf(day).t0 + s * SLOT_MS, on = groupLecture(t0 + 10, tz) != null;
+      for (const sec of [0.01, 20, 70, 143.9]) {
+        const now = t0 + sec * 1000;
+        expect(groupLecture(now, tz) != null).toBe(on);
+        // 讲到一半才进园的人（还没讲着）、一直听着的人，算出来也一样
+        expect(litStep(false, clockOf(tz, now), DUR - sec)).toBe(on);
+        if (on) expect(litStep(true, clockOf(tz, now), DUR - sec)).toBe(true);
+      }
+    }
+  });
+  it('冬天最后一讲在十六点五十，散了还没日落；夏天在十七点二十', () => {
+    const tz = 480, last = (y: number, m: number, d: number) => { let l = ''; for (let s = 0; s < 144; s++) { const t0 = Date.UTC(y, m, d, 0, 0) - tz * 60000 + s * SLOT_MS; if (groupLecture(t0 + 5, tz)) { const t = new Date(t0 + tz * 60000); l = `${t.getUTCHours()}:${String(t.getUTCMinutes()).padStart(2, '0')}`; } } return l; };
+    expect(last(2026, 10, 28)).toBe('16:50');
+    expect(last(2026, 5, 28)).toBe('17:20');
+  });
+  it('此刻不讲，说得出为什么（还没到辰时、夜里、散了、时辰走得太快）', () => {
+    const w = (hour: number, season: 'summer' | 'winter', rate = REAL_RATE) => whyNot({ hour, season, rate });
+    expect(w(10, 'winter')).toBe(null);
+    expect(w(6, 'summer')).toBe('early');
+    expect(w(4, 'summer')).toBe('night');
+    expect(w(6.5, 'winter')).toBe('night');
+    expect(w(17.05, 'winter')).toBe('night');
+    expect(w(22, 'summer')).toBe('night');
+    // 夏天十七点半以后日头还高
+    expect(w(18, 'summer')).toBe('late');
+    expect(w(16.99, 'winter')).toBe('late');
+    // 「疾」在晌午：放慢些就讲得完；「缓」在十六点：再慢也讲不完
+    expect(w(12, 'winter', 1 / 20)).toBe('fast');
+    expect(w(16, 'winter', SLOW_RATE)).toBe('late');
+    for (const k of ['early', 'night', 'late', 'fast'] as const) expect(NOTES[k].length).toBeGreaterThan(5);
   });
   it('独游从乾讲起，讲过的跳过', () => {
     expect(nextCourse(new Set())).toBe(0);

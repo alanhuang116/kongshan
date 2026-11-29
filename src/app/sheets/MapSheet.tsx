@@ -153,7 +153,7 @@ export default function MapSheet() {
   const route = carry && carry.route.length > 1 ? carry.route.map(([x, z], i) => `${i ? 'L' : 'M'}${n1(x)} ${n1(z)}`).join('') : '';
   return (
     <Sheet title="村图" sub="上北下南" wide>
-      <svg ref={svg} className="map" viewBox={`${X0} ${Z0} ${X1 - X0} ${Z1 - Z0}`} role="img" aria-label="安乐窝一带的地图，点一处的名字即可到那里">
+      <svg ref={svg} className="map" viewBox={`${X0} ${Z0} ${X1 - X0} ${Z1 - Z0}`} role="img" aria-label="安乐窝一带的地图，点一处名字便到那里">
         <defs><clipPath id="map-clip"><rect x={X0} y={Z0} width={X1 - X0} height={Z1 - Z0} /></clipPath></defs>
         <g clipPath="url(#map-clip)">
           <g filter="url(#ks-rough)">
@@ -247,8 +247,8 @@ export default function MapSheet() {
           <button key={s.id} className={s.id === place ? 'is-on' : ''} onClick={() => go(s.id)} title={s.note} aria-current={s.id === place ? 'location' : undefined} data-testid={`go-${s.id}`}>{s.name}</button>
         ))}
       </div>
-      <p className="sheet-note">朱色的一滴是你（外面一圈慢慢晕开），尖头是你面朝的方向。{dest ? `挑着担子：朱色的点线连到${dest.name}，那里立着一根小旗。` : ''}平时自己走着去；路远了，点一处，画淡成一片雾，人就到了。</p>
-      <p className="sheet-note">四边的八卦是这片地方的八方，合着先天方位：南是长空与伊阙（乾为天），北是邙山（坤为地），东边日出（离为火），西边溪水出山（坎为水）。</p>
+      <p className="sheet-note">朱色一滴是你，尖头指着你面朝的方向。{dest ? `挑着担子时，朱色点线引到${dest.name}，那里插着一面小旗。` : ''}近处自己走去；路远便点一处，雾起雾散，人已到了。</p>
+      <p className="sheet-note">四边的八卦标着八方，依先天方位：南是长空与伊阙，乾为天；北是邙山，坤为地；东边日出，离为火；西边溪水出山，坎为水。</p>
       {XIANTIAN_SOURCE && <p className="sheet-note sheet-quote">「{XIANTIAN_SOURCE.text}」{XIANTIAN_SOURCE.source ? `——${XIANTIAN_SOURCE.source}` : ''}</p>}
     </Sheet>
   );

@@ -31,6 +31,10 @@ export interface Ctx {
   wound: boolean;
   /** 不下大雨、大雪 */
   fair: boolean;
+  /** 省着点算（手机）：远处的人少动几回，近处照旧 */
+  lite?: boolean;
+  /** 画面正跑得快（四十帧以上）：生灵可以隔帧轮着动；慢下来（三十帧那几级）就不隔了，不然近处的鸡犬一顿一顿的 */
+  quick?: boolean;
   /** 出一声（位置是世界坐标） */
   sfx(shot: string, x: number, z: number, vel?: number): void;
 }
@@ -601,7 +605,9 @@ export class Person {
     // 离镜头二十来米内每帧动，五十米内隔帧，百米内三帧一动，再远五帧；在画面外的六帧一动（身子不重摆，见下）。
     // 不走动的（坐着听书的、站着干活的）近处也隔帧动、中间三帧一动——一群人围着时省一半；正被叫着说话的每帧动
     const calm = !this.walking && this.speed < 0.08 && !this.att;
-    const stride = Person.watchAll || this.att ? 1 : !vis ? 8 : !this.inView ? 6 : this.dist < 22 ? (calm ? 2 : 1) : this.dist < 50 ? (calm ? 3 : 2) : this.dist < 100 ? 3 : 5;
+    // 省着算的时候（c.lite，手机）这几圈都收近一些
+    const z = c.lite ? 0.6 : 1;
+    const stride = Person.watchAll || this.att ? 1 : !vis ? 8 : !this.inView ? (c.lite ? 8 : 6) : this.dist < 22 * z ? (calm ? 2 : 1) : this.dist < 50 * z ? (calm ? 3 : 2) : this.dist < 100 * z ? 3 : 5;
     if ((c.frame + this.idx) % stride !== 0 && !this.snap) return;
     const dt = Math.min(this.acc, 0.2); this.acc = 0;
     this.dt = dt; this.t = c.t;

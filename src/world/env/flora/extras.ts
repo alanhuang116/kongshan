@@ -32,6 +32,17 @@ const out = (h: House, lx: number, lz: number): [number, number] => { const c = 
 /** 离这户的墙多远 */
 const wallDist = (h: House, x: number, z: number) => { const c = Math.cos(h.yaw), s = Math.sin(h.yaw), lx = (x - h.x) * c - (z - h.z) * s, lz = (x - h.x) * s + (z - h.z) * c; return Math.hypot(Math.max(Math.abs(lx) - h.w / 2, 0), Math.max(Math.abs(lz) - h.d / 2, 0)); };
 
+/**
+ * 碓屋檐底下、敞着的西面前头一小片：草不长在这里（人从西头走进去舂米）。
+ * 碓屋自己的坐标（x 顺流、z 朝溪）与 build/more.ts 的水碓一样。
+ */
+export const underMill: (x: number, z: number) => boolean = (() => {
+  const m = pt('mill');
+  if (!m) return () => false;
+  const st = streamAt(m.x, m.z), l = Math.hypot(st.tx, st.tz) || 1, tx = st.tx / l, tz = st.tz / l, sd = streamAt(m.x - tz, m.z + tx).d < st.d ? 1 : -1;
+  return (x, z) => { const dx = x - m.x, dz = z - m.z, lx = dx * tx + dz * tz, lz = (dz * tx - dx * tz) * sd; return lx > -6.2 && lx < 1.2 && lz > -2.6 && lz < 1.2; };
+})();
+
 export function siteExtras(): Extras {
   // 别压着的东西：[x, z, 让开多远]
   const keep: Array<[number, number, number]> = [[SITE.well.x, SITE.well.z, 2.2], [SITE.elm.x, SITE.elm.z, 4.5], [SITE.stones.x, SITE.stones.z, 3]];

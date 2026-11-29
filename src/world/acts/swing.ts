@@ -56,9 +56,9 @@ export function create(k: Anlewo): Act | null {
   const deg = (a: number) => Math.round((a * 180) / Math.PI);
   const hintFor = () => {
     if (aim < 0.06) return '点一下，两脚一蹬';
-    if (aim < 0.3) return '荡到头、刚往回走的时候再蹬';
+    if (aim < 0.3) return '荡到尽头，刚往回荡便蹬';
     if (aim < 0.75) return '越荡越高';
-    return deg(aim) > 62 ? '再高就要荡过梁去了' : '风从袖子里灌进来';
+    return deg(aim) > 62 ? '再高便要荡过梁了' : '风直往袖里灌';
   };
   const meter = () => ({ v: half(), lo: 0, hi: 0.2, label: '蹬' });
   const show = () => set({ title: '秋千', hint: hintFor(), meter: meter(), hold: { id: 'kick', label: '蹬' }, keys: [{ key: '空格', label: '蹬' }], choices: [{ id: 'done', label: '下来' }] });
@@ -114,7 +114,7 @@ export function create(k: Anlewo): Act | null {
     cmd(c, arg) {
       if (c === 'kick') { if (arg !== 'up') kick(); }
       else if (c === 'done') {
-        if (phase === 'swing' && A > 0.05) { braking = true; phase = 'brake'; set({ title: '秋千', hint: '脚尖在地上拖一拖，慢慢停下', progress: 0 }); }
+        if (phase === 'swing' && A > 0.05) { braking = true; phase = 'brake'; set({ title: '秋千', hint: '脚尖拖着地，缓了下来', progress: 0 }); }
         else if (phase !== 'brake') k.exitAct();
       }
     },
@@ -139,14 +139,14 @@ export function create(k: Anlewo): Act | null {
     const prev = playGet<{ best?: number }>(k, 'swing', {}).best ?? 0;
     const better = playScore(k, 'swing', d, true, { h: Math.round(Math.max(0, Leff * (1 - Math.cos(best))) * 100) / 100 });
     k.log({ kind: 'play', text: `荡秋千，最高荡到${cnNum(d)}度` });
-    if (better && prev > 0) k.note(`比上回荡得高（${cnNum(d)}度）`);
+    if (better && prev > 0) k.note(`荡到${cnNum(d)}度，高过往日`);
     best = 0;
   }
   function finish() {
     const b = best, d = deg(b), hgt = Math.max(0, Leff * (1 - Math.cos(b)));
     k.player.av.reach('L', null); k.player.av.reach('R', null);
     record();
-    const text = d < 8 ? '坐着晃了晃，脚尖点着地。' : `最高的那一下，荡出去${cnNum(d)}度，板离地${hgt >= 1.3 ? '一人多高' : hgt >= 0.6 ? '半人来高' : '一尺来高'}。`;
+    const text = d < 8 ? '坐着晃了晃，脚尖点着地。' : `最高一荡${cnNum(d)}度，板离地${hgt >= 1.3 ? '一人多高' : hgt >= 0.6 ? '半人来高' : '一尺来高'}。`;
     set({ title: '秋千', text, choices: [{ id: 'done', label: '起身' }], done: true });
     phase = 'off';
   }

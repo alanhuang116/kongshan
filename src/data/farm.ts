@@ -54,7 +54,7 @@ export const CROPS: Record<CropId, CropDef> = {
     cap: { spring: 'growing', summer: 'growing', autumn: 'ripe' },
     days: { sown: 0.6, sprout: 1.0, growing: 1.4 },
     seeds: ['seedMillet', 'gu'], yield: { item: 'milletEar', perRow: 4 }, reap: '掐穗',
-    note: '春天下种，秋天穗子沉了、黄了，一穗一穗掐下来。麦收后补种的晚谷也是秋收。',
+    note: '春天下种，秋来穗子又沉又黄，一穗一穗掐下。麦收后补种的晚谷，也在秋天收。',
   },
   bean: {
     id: 'bean', name: '豆', sow: ['summer'],
@@ -62,7 +62,7 @@ export const CROPS: Record<CropId, CropDef> = {
     cap: { summer: 'growing', autumn: 'ripe' },
     days: { sown: 0.5, sprout: 0.9, growing: 1.3 },
     seeds: ['seedBean', 'bean'], yield: { item: 'bean', perRow: 2 }, reap: '拔豆',
-    note: '麦收以后就着麦茬点下去，秋天豆荚黄了，连秧拔起来。',
+    note: '麦收后，就着麦茬点种。秋来豆荚黄了，连秧拔起。',
   },
   greens: {
     id: 'greens', name: '菜', sow: ['spring', 'summer', 'autumn'],
@@ -70,7 +70,7 @@ export const CROPS: Record<CropId, CropDef> = {
     cap: { spring: 'ripe', summer: 'ripe', autumn: 'ripe' },
     days: { sown: 0.35, sprout: 0.55, growing: 0.8 },
     seeds: ['seedGreens'], yield: { item: 'greens', perRow: 5 }, reap: '摘菜',
-    note: '春夏秋都能种，长得快。春天是小白菜、菠薐，夏天苋菜，秋天白菜、萝卜。',
+    note: '春夏秋都种得，长得快。春有小白菜、菠薐，夏有苋菜，秋有白菜、萝卜。',
   },
 };
 
@@ -124,10 +124,10 @@ export const QUOTES: Record<string, FarmQuote> = {
 export const TIPS = {
   /** 头一回要下种、行囊里没有种子时 */
   gift: '灶屋梁上挂着去年留的种：麦种、谷种、豆种，还有几包菜籽。',
-  winter: '地冻着，翻不动，也种不下去。麦苗在雪底下睡着。',
-  night: '天黑了，看不清垄，明天再做。',
-  rain: '下着雨，场上的麦打不得、扬不得，等天晴。',
-  noSeed: '这一季能下的种，行囊里一样也没有。',
-  noWater: '桶是空的。去溪边或井上打一担水来。',
+  winter: '地冻住了，翻不动，也下不得种。麦苗还在雪底下。',
+  night: '天黑了，看不清垄，明日再做。',
+  rain: '下着雨，麦子打不得、扬不得，且等天晴。',
+  noSeed: '当季的种子，行囊里一样也没有。',
+  noWater: '桶空了。且去溪边或井上打一担水来。',
   rest: '活做完了。歇一歇。',
 };

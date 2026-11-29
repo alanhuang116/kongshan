@@ -201,13 +201,13 @@ function well(c: Ctx, R: Rand): void {
   void R;
 }
 
-// —— 碓房外西头的几袋谷（照 more.ts 水碓的摆法找碓屋的位置） ——
+// —— 碓房外西北角的几袋谷：靠着那一小段西墙，不挡敞着的西面（照 more.ts 水碓的摆法找碓屋的位置） ——
 function millSacks(c: Ctx): void {
   const Mi = SITE.more.mill, st = streamAt(Mi.x, Mi.z), tl = Math.hypot(st.tx, st.tz) || 1, tx = st.tx / tl, tz = st.tz / tl, sd = streamAt(Mi.x - tz, Mi.z + tx).d < st.d ? 1 : -1;
   const W = (lx: number, lz: number): [number, number] => [Mi.x + lx * tx - lz * sd * tz, Mi.z + lx * tz + lz * sd * tx];
   const obj = binOf(c.village);
-  for (const [i, [lx, lz]] of ([[-4.45, -0.6], [-4.5, -1.1], [-4.55, -0.1]] as Array<[number, number]>).entries()) { const [x, z] = W(lx, lz); obj.push(sack(9670 + i).translate(x, ground(x, z) - 0.02, z)); }
-  const [x, z] = W(-4.5, -0.6); c.solid({ id: '碓房·谷袋', kind: 'disc', x, z, r: 0.65 });
+  for (const [i, [lx, lz]] of ([[-4.24, -1.62], [-4.26, -2.12], [-4.68, -1.9]] as Array<[number, number]>).entries()) { const [x, z] = W(lx, lz); obj.push(sack(9670 + i).translate(x, ground(x, z) - 0.02, z)); }
+  const [x, z] = W(-4.38, -1.88); c.solid({ id: '碓房·谷袋', kind: 'disc', x, z, r: 0.52 });
 }
 
 // —— 路上：拴驴的木桩与上马石、田头土地、界石 ——

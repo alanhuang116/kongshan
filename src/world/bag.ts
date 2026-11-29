@@ -38,11 +38,11 @@ export function defineItems(list: ItemDef[]) { for (const d of list) ITEMS[d.id]
 
 // —— 大家共用的一批（农事、村人、玩耍各路都认这些 id）——
 defineItems([
-  { id: 'sheaf', name: '麦', unit: '捆', kind: 'crop', note: '割下来捆好的麦，带着穗。' },
+  { id: 'sheaf', name: '麦', unit: '捆', kind: 'crop', note: '割下捆好的麦，还带着穗。' },
   { id: 'wheat', name: '麦粒', unit: '升', kind: 'crop', note: '打过、扬过的麦粒。' },
-  { id: 'flour', name: '面', unit: '升', kind: 'food', note: '石磨磨出来的面。' },
-  { id: 'milletEar', name: '谷穗', unit: '把', kind: 'crop', note: '掐下来的谷穗，沉甸甸的。' },
-  { id: 'millet', name: '小米', unit: '升', kind: 'crop', note: '谷子打下、舂过，就是小米。' },
+  { id: 'flour', name: '面', unit: '升', kind: 'food', note: '石磨磨出的面。' },
+  { id: 'milletEar', name: '谷穗', unit: '把', kind: 'crop', note: '掐下的谷穗，沉甸甸的。' },
+  { id: 'millet', name: '小米', unit: '升', kind: 'crop', note: '谷子打下舂过，便是小米。' },
   { id: 'bean', name: '豆', unit: '升', kind: 'crop' },
   { id: 'greens', name: '青菜', unit: '把', kind: 'food' },
   { id: 'peach', name: '桃', unit: '个', kind: 'food' },

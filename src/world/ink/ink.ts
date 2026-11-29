@@ -37,8 +37,34 @@ export const PIG = {
   /** 茅草、枯草 */ mao: [0.9, 0.82, 0.62] as RGB,
 } as const;
 
+/**
+ * 噪声图（256×256）：格点上的随机数事先画在这里，着色器里一次双线性取样就是一次三维噪声（见 INK_PARS 的 in3）。
+ * 红是第 z 层格点上的数，绿是第 z+1 层的——就是红的整张图平移 (37, 239)；蓝、透明是互不相干的另一份。
+ * 从前是每一次噪声现算八个散列（一个像素要十来次噪声），手机上大半的力气花在这里。
+ */
+const NOISE_N = 256, NOISE_DX = 37, NOISE_DY = 239;
+function noiseTex(): THREE.DataTexture {
+  const N = NOISE_N, a = new Uint8Array(N * N), b = new Uint8Array(N * N), px = new Uint8Array(N * N * 4);
+  // 种子固定：每回打开、每台设备上都是同一张
+  let s = 0x2f6e2b1 | 0;
+  const rnd = () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return s >>> 24; };
+  for (let i = 0; i < N * N; i++) { a[i] = rnd(); b[i] = rnd(); }
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x, j = ((y + NOISE_DY) % N) * N + ((x + NOISE_DX) % N);
+    px[i * 4] = a[i]; px[i * 4 + 1] = a[j]; px[i * 4 + 2] = b[i]; px[i * 4 + 3] = b[j];
+  }
+  const t = new THREE.DataTexture(px, N, N, THREE.RGBAFormat, THREE.UnsignedByteType);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = t.minFilter = THREE.LinearFilter;
+  t.generateMipmaps = false; t.colorSpace = THREE.NoColorSpace; t.premultiplyAlpha = false; t.flipY = false;
+  t.needsUpdate = true;
+  return t;
+}
+
 /** 全画共用的量 */
 export const U = {
+  /** 噪声图（见 noiseTex） */
+  uNoise: { value: noiseTex() as THREE.Texture },
   uTime: { value: 0 },
   /** xy 风向（单位向量），z 强度，w 阵风的快慢 */
   uWind: { value: new THREE.Vector4(0.8, 0.6, 0.12, 1) },
@@ -62,10 +88,11 @@ export const U = {
   uWet: { value: 0 },
   /**
    * 屋顶遮着的地方（雪不积、雨不湿、贴地的雾进不去、落花落叶不飘进来）：至多 ROOFS 个转了向的盒子。
-   * uRoofA[i] = (中心 x, 中心 z, 半宽, 半深)，uRoofB[i] = (cos 转角, sin 转角, 盒底 y, 盒顶 y)。半宽为 0 的不算。见 setRoofs()
+   * uRoofA[i] = (中心 x, 中心 z, 半宽, 半深)，uRoofB[i] = (cos 转角, sin 转角, 盒底 y, 盒顶 y)。半宽为 0 的不算。见 setRoofs()。
+   * 四个数一组排成一长串（每一次绘制都要传一回，排成向量的话每回都得现展开）
    */
-  uRoofA: { value: Array.from({ length: 16 }, () => new THREE.Vector4(0, 0, 0, 0)) },
-  uRoofB: { value: Array.from({ length: 16 }, () => new THREE.Vector4(1, 0, 0, 0)) },
+  uRoofA: { value: new Float32Array(16 * 4) },
+  uRoofB: { value: new Float32Array(16 * 4) },
   /** 所有屋顶合起来的范围（x0, z0, x1, z1）：范围外的一点不用一个个去比 */
   uRoofAll: { value: new THREE.Vector4(0, 0, -1, -1) },
   /** 屋顶此刻剖开着（进了草堂，镜头从上往里看）：雨雪落花按整根空气柱挡；平时只挡屋檐以下 */
@@ -80,6 +107,7 @@ export const U = {
 
 /** 所有着色器里都有的一段：共用的量、噪声、雾 */
 export const INK_PARS = /* glsl */ `
+uniform sampler2D uNoise;
 uniform vec3 uPaper; uniform vec3 uLight; uniform vec3 uMist; uniform vec3 uKey; uniform vec4 uFog; uniform vec4 uFar; uniform vec4 uCloud;
 uniform float uSnow; uniform float uWet; uniform float uTime; uniform float uNight;
 uniform vec4 uRoofA[16]; uniform vec4 uRoofB[16]; uniform vec4 uRoofAll; uniform float uRoofCut;
@@ -118,10 +146,18 @@ float inkUnderRoof(vec3 w) {
 /** 落下来的东西（雨、雪、花瓣）此刻该不该挡掉 */
 float inkRoofFall(vec3 w) { return uRoofCut > 0.5 ? inkUnderRoof(w) : inkShelter(w); }
 float ih(vec3 p) { p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+/** 三维噪声：格点上的随机数在噪声图里，格与格之间平滑地插；一次取样出上下两层，再按 z 混起来 */
+vec2 inUv(vec3 i, vec2 f) { i = mod(i, 256.0); return (mod(i.xy + vec2(37.0, 239.0) * i.z, 256.0) + f + 0.5) / 256.0; }
 float in3(vec3 x) {
-  vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mix(ih(i), ih(i + vec3(1.0, 0.0, 0.0)), f.x), mix(ih(i + vec3(0.0, 1.0, 0.0)), ih(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
-             mix(mix(ih(i + vec3(0.0, 0.0, 1.0)), ih(i + vec3(1.0, 0.0, 1.0)), f.x), mix(ih(i + vec3(0.0, 1.0, 1.0)), ih(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
+  vec3 i = floor(x), f = x - i; f = f * f * (3.0 - 2.0 * f);
+  vec2 t = textureLod(uNoise, inUv(i, f.xy), 0.0).xy;
+  return mix(t.x, t.y, f.z);
+}
+/** 同一处的两份互不相干的噪声（还是一次取样） */
+vec2 in32(vec3 x) {
+  vec3 i = floor(x), f = x - i; f = f * f * (3.0 - 2.0 * f);
+  vec4 t = textureLod(uNoise, inUv(i, f.xy), 0.0);
+  return mix(t.xz, t.yw, f.z);
 }
 vec3 ih3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
 /** 石的块面：x 是到最近一道块缝的远近，y 是这一块自己的一个随机数 */
@@ -506,12 +542,12 @@ export interface Roof { x: number; z: number; hw: number; hd: number; yaw?: numb
 export function setRoofs(list: Roof[]) {
   const A = U.uRoofA.value, B = U.uRoofB.value;
   let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
-  for (let i = 0; i < A.length; i++) {
+  for (let i = 0; i < A.length / 4; i++) {
     const r = list[i];
-    if (!r) { A[i].set(0, 0, 0, 0); B[i].set(1, 0, 0, 0); continue; }
+    if (!r) { A.set([0, 0, 0, 0], i * 4); B.set([1, 0, 0, 0], i * 4); continue; }
     // three 的 rotation.y = a 时，局部 +x 在世界里是 (cos a, −sin a)：把世界坐标转回局部用同一对 cos、sin
     const a = r.yaw ?? 0, c = Math.cos(a), s = Math.sin(a);
-    A[i].set(r.x, r.z, r.hw, r.hd); B[i].set(c, -s, r.y0, r.y1);
+    A.set([r.x, r.z, r.hw, r.hd], i * 4); B.set([c, -s, r.y0, r.y1], i * 4);
     const e = Math.hypot(r.hw, r.hd) + 0.3;
     x0 = Math.min(x0, r.x - e); x1 = Math.max(x1, r.x + e); z0 = Math.min(z0, r.z - e); z1 = Math.max(z1, r.z + e);
   }

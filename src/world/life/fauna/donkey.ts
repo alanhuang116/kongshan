@@ -5,21 +5,34 @@
  * 给别处用（api.ts）：拴（tether）、拉磨（circle：蒙上眼绕着磨盘转）、牵着走（follow）、驮东西（load）。
  */
 import * as THREE from 'three';
-import { M, V, box, cyl, cylUp, lathe, merge } from '../../core/geo';
+import { M, V, box, cyl, cylUp, lathe, merge, sphere } from '../../core/geo';
 import { mulberry32 } from '../../core/rng';
 import { PIG, type RGB } from '../../ink/ink';
 import { pathDist, waterAt } from '../../site';
 import { blocked } from '../../walk';
 import type { Ctx } from '../person';
-import { Parts, child, creatureMat, loftZ, paint, span, tone, trs } from '../rig';
+import { Parts, child, creatureMat, loftDown, loftZ, paint, span, tone, trs } from '../rig';
 import { MILL, clearOfTrees, footY } from '../spots';
 import type { DonkeyApi, Mover } from './api';
 import { camDist, ell, inView, mottle, rod, sfx, shadeBy, turnTo, wrap, type Day } from './kit';
-import { Quad, limb, pose, type QuadDims } from './quad';
+import type { HoofDims } from './hooves';
+import { Quad, pose, type QuadDims } from './quad';
 
 const COAT = tone([0.82, 0.8, 0.77], 1.7), PALE: RGB = [0.93, 0.91, 0.86], DARK = tone(PIG.jiao, 2.3), HOOF = tone(PIG.jiao, 2.6);
 const WOOD = tone([0.78, 0.66, 0.54], 1.7), ROPE = tone([0.86, 0.79, 0.64], 1.5), SACK = tone([0.9, 0.84, 0.7], 1.35), FAG = tone(PIG.mao, 1.6), CLOTH = tone([0.6, 0.66, 0.78], 2.0);
-const D: QuadDims = { bodyY: 0.86, sh: [0.105, -0.07, 0.35], hip: [0.105, -0.05, -0.37], neck: [0.12, 0.44], tail: [0.1, -0.57], fu: 0.4, fl: 0.36, hu: 0.38, hl: 0.42, ear: [0.055, 0.33, 0.17] };
+/**
+ * 四条腿（驴自己的米，腿根按身子中心算）：前腿上节是肩到腕、后腿上节是股到飞节，腕往前弯、飞节往后弯（踩着地走，见 hooves.ts）。
+ * 慢走一步一米，小跑起来一步一米半、四蹄一下一下地腾空。
+ */
+export const DONKEY_LEGS: HoofDims = {
+  front: { root: [0.1, -0.077, 0.35], foot: [0.09, 0.35], a: 0.4, b: 0.29, h: 0.095, bend: 1, flex: 0.16, fold: [0.1, -0.3, 0.3], foldRoot: [0, 0, 0] },
+  hind: { root: [0.105, -0.062, -0.37], foot: [0.095, -0.4], a: 0.39, b: 0.335, h: 0.095, bend: -1, flex: 0.5, fold: [0.12, -0.3, -0.3], foldRoot: [0, 0, 0] },
+  stance: [0.04, -0.03, -0.05, 0.04],
+  stride: (v) => Math.max(0.64, Math.min(1.5, 0.6 + 0.27 * v)),
+  duty: (v) => Math.max(0.34, Math.min(0.66, 0.7 - 0.11 * v)),
+  trot: [1.7, 2.3], lift: [0.07, 0.11],
+};
+const D: QuadDims = { hooves: DONKEY_LEGS, bodyY: 0.86, sh: [0.105, -0.07, 0.35], hip: [0.105, -0.05, -0.37], neck: [0.12, 0.44], tail: [0.1, -0.57], fu: 0.4, fl: 0.36, hu: 0.38, hl: 0.42, ear: [0.055, 0.33, 0.17] };
 
 export function donkeyGeo() {
   const body = shadeBy(loftZ([[-0.6, 0.04, 0.06, 0.08], [-0.53, 0.04, 0.16, 0.18], [-0.37, 0.03, 0.2, 0.22], [-0.1, 0.0, 0.19, 0.225], [0.15, 0.02, 0.19, 0.225], [0.34, 0.06, 0.16, 0.2], [0.46, 0.12, 0.1, 0.13]], 11, 1.05), (x, y, z, o) => {
@@ -40,11 +53,14 @@ export function donkeyGeo() {
   ]);
   const ear = shadeBy(ell(0.03, 0.13, 0.04, COAT, 7, 5).translate(0, 0.12, 0), (_x, y, _z, o) => { const c = y > 0.2 ? DARK : COAT; o[0] = c[0]; o[1] = c[1]; o[2] = c[2]; });
   const tail = merge([rod([V(0, 0, 0), V(0, -0.15, -0.04), V(0, -0.32, -0.05)], 0.016, 0.01, COAT), ell(0.03, 0.09, 0.03, DARK, 6, 5).translate(0, -0.4, -0.05)]);
-  const fu = limb(D.fu, 0.04, 0.026, COAT, { mass: [0.07, 0.14, 0.09, 0.08, 0], seg: 6 });
-  const fl = limb(D.fl, 0.024, 0.021, COAT, { foot: [0.03, 0.03, 0.036, 0.008], footC: HOOF, seg: 6 });
-  const hu = limb(D.hu, 0.045, 0.028, COAT, { mass: [0.08, 0.17, 0.11, 0.1, 0.01], seg: 6 });
-  const hl = limb(D.hl, 0.023, 0.02, COAT, { foot: [0.03, 0.03, 0.036, 0.008], footC: HOOF, seg: 6 });
-  return { body, head, tail, fu, fl, hu, hl, ear };
+  // 腿：上节、下节、蹄各是一件，原点在上头那个关节；上粗下细，关节处一个小球，接缝不露
+  const F = DONKEY_LEGS.front, H = DONKEY_LEGS.hind, joint = (rx: number, ry: number, rz: number, y: number) => paint(sphere(1, 7, 5).scale(rx, ry, rz).translate(0, y, 0), COAT);
+  const fu = merge([paint(loftDown([[-0.12, -0.01, 0.03, 0.06], [-0.05, 0, 0.052, 0.092], [0.06, 0, 0.058, 0.09], [0.17, 0, 0.045, 0.062], [0.29, 0, 0.031, 0.038], [F.a, 0.002, 0.028, 0.031]], 8), COAT), joint(0.029, 0.031, 0.033, -F.a)]);
+  const fl = merge([paint(loftDown([[0, 0, 0.026, 0.03], [0.05, 0, 0.022, 0.025], [0.17, 0, 0.0185, 0.0215], [F.b - 0.04, 0, 0.021, 0.025], [F.b, 0, 0.024, 0.027]], 7), COAT), joint(0.0245, 0.0245, 0.0275, -F.b)]);
+  const hu = merge([paint(loftDown([[-0.15, 0.02, 0.03, 0.065], [-0.07, 0.022, 0.06, 0.115], [0.04, 0.02, 0.072, 0.125], [0.15, 0.01, 0.06, 0.095], [0.26, 0, 0.04, 0.056], [0.34, -0.004, 0.029, 0.038], [H.a, -0.006, 0.027, 0.036]], 8), COAT), joint(0.028, 0.031, 0.037, -H.a)]);
+  const hl = merge([paint(loftDown([[0, 0, 0.027, 0.034], [0.06, 0, 0.022, 0.027], [0.2, 0, 0.0185, 0.022], [H.b - 0.045, 0, 0.021, 0.025], [H.b, 0, 0.024, 0.028]], 7), COAT), joint(0.0245, 0.0245, 0.0285, -H.b)]);
+  const hoof = () => merge([paint(loftDown([[0, 0, 0.022, 0.025], [0.045, 0.006, 0.021, 0.024]], 7), COAT), paint(cyl(0.024, 0.031, 0.052, 7).scale(1, 1, 1.15).translate(0, -F.h + 0.026, 0.009), HOOF)]);
+  return { body, head, tail, fu, fl, hu, hl, ear, fh: hoof(), hh: hoof() };
 }
 const STAND = pose({ y: 0.86, f: [0.06, -0.06, 0.06, -0.06], h: [-0.25, 0.42, -0.25, 0.42], ear: 0.05, tp: 0.25 });
 /** 打盹：头低、耳朵撇向两边、右后腿虚点着 */
@@ -71,6 +87,7 @@ export class Donkey implements DonkeyApi {
   constructor() {
     const P = (this.parts = new Parts(creatureMat({ body: 0.15, shade: 1.5 }), 'donkey'));
     this.q = new Quad(P, donkeyGeo(), D);
+    this.q.at = footY;
     // 木桩、缰绳、驮子（两只粮袋 / 两捆柴）、拉磨时蒙眼的布
     const post = merge([paint(cylUp(0.045, 0.055, 0.85, 7), WOOD), paint(cyl(0.05, 0.05, 0.04, 7).translate(0, 0.78, 0), ROPE)]);
     const rope = paint(cylUp(0.008, 0.008, 1, 4), ROPE);

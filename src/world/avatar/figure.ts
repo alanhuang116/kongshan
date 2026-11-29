@@ -23,7 +23,8 @@ import { wash } from '../ink/ink';
 import { LoftGeo } from './loft';
 import { ATLAS, CAPE, HEAD_UP, RAIN_HAT, TEX, bodyV, buildBack, buildFoot, buildHand, buildHead, buildRainCape, buildRainHat, buildWrist, paintAtlas, resolveLook, tones, weld as weldAll } from './parts';
 import { buildOrnaments, type OrnPiece } from './attire';
-import type { Avatar, GestureName, HandsName, Look, PoseName, ReachOpts, Seat, Side } from './types';
+import { DONE, FOLLOW, contactFoot, kickOver, kickPose, newKickOut, type KickIn } from './kick';
+import type { Avatar, GestureName, HandsName, Kick, Look, PoseName, ReachOpts, Seat, Side } from './types';
 
 export type { Seat } from './types';
 export type GroundFn = (x: number, z: number) => number | null;
@@ -113,6 +114,10 @@ const BALL_STEP = 0.05, MAX_BALL = 64;
 const HAND_GAP = 0.04, TIP_GAP = 0.022, TIP_LEN = 0.065;
 /** 攥着一根杆时，掌心离杆的中线多远（掌厚一半加杆的粗细） */
 const GRIP_OFF = 0.026;
+/** 踢的时候前襟掀到踝上多高（顺着小腿量，是鞠半径的几倍：身子小的人，鞠挨着小腿的地方就高）；至多掀多高 */
+const KICK_SHOW = 1.78, KICK_LIFT = 0.5;
+/** 女子的鞋小一点（与 parts.ts 的 buildFoot 同） */
+const SHOE_M = [1, 1, 1] as const, SHOE_F = [0.86, 0.92, 0.88] as const;
 /** 落脚点正压在台阶的棱上时，往前或往后挪开多少（依次试） */
 const EDGE_TRY = [0.06, -0.06, 0.12, -0.12, 0.18, -0.18];
 const HEM_N = 8;                  // 沿下摆量几个点的地面（只在台阶、坡上量）
@@ -244,6 +249,16 @@ export class Figure implements Avatar {
   private fL = newFoot(1); private fR = newFoot(-1);
   private bowX = 0; private bowV = 0;
   private lookT: THREE.Vector3 | null = null; private lookW = 0; private lookYaw = 0; private lookPitch = 0;
+  /**
+   * 踢（kick）：外面给的那一脚；两只脚此刻各挪开多少（x、y、z、斜、歪：kOff 是照时刻算的，kRes 是换脚、收住时剩下的那一点，慢慢归零，kFt 是两样合起来的），
+   * 挪开了几成（kAmt）；身子跟着的那几样（抹匀过的）。没在踢、也放回去了：全是 0，别的一概不变
+   */
+  private kk: { l: 0 | 1; key: string; ball: THREE.Vector3; r: number; inp: KickIn } | null = null;
+  private kOn = ['', '']; private kOff = [new Float32Array(5), new Float32Array(5)]; private kRes = [new Float32Array(5), new Float32Array(5)];
+  private kFt = [new Float32Array(5), new Float32Array(5)]; private kAmt = [0, 0]; private kAny = false;
+  private kOut = newKickOut(); private kB = newKickOut(); private kS = 1; private kLeg: 0 | 1 = 0; private kG = { x: 0, y: 0, z: 0 };
+  /** 前襟此刻掀开多高（掀是立刻的，落下来带滞后）、朝哪边；下摆一圈上各点各掀多少；踢的那条腿低过多高就不归布裹 */
+  private kLift = 0; private kDx = 0; private kDz = 1; private kL!: Float32Array; private kCut = -1e9;
   /** 躺着时往哪看（在躺平的身子里量的左右、俯仰） */
   private lieYaw = 0; private liePitch = 0;
   private climbS = 0; private rollS = 0; private speedS = 0;
@@ -385,7 +400,7 @@ export class Figure implements Avatar {
     for (let j = 0; j < NL; j++) { const n = 2.0 + 0.25 * (j / NL); this.nl.push(n); const [s, c] = pw(n); this.sPl.push(s); this.cPl.push(c); }
     this.rho = new Float32Array(NL * (S + 1));
     this.rc = new Float32Array(NL * 3); this.rtw = new Float32Array(NL);
-    this.rideL = new Float32Array(S + 1); this.rideT = new Float32Array(S + 1); this.rideU = new Float32Array(S + 1);
+    this.rideL = new Float32Array(S + 1); this.rideT = new Float32Array(S + 1); this.rideU = new Float32Array(S + 1); this.kL = new Float32Array(S + 1);
     this.slab = new Float32Array(NL * MAX_BALL * 4); this.slabN = new Uint8Array(NL); this.slabB = new Float32Array(NL * 6);
     const SS = this.segS;
     this.snS = new Float32Array(SS + 1); this.csS = new Float32Array(SS + 1);
@@ -506,6 +521,14 @@ export class Figure implements Avatar {
     a.rate = o.rate ?? 10;
   }
   lookAt(p: THREE.Vector3 | null) { this.lookT = p ? (this.lookT ?? V()).copy(p) : null; }
+  /** 踢一脚（每帧给；null 收住）。见 types.ts 的 Kick、kick.ts */
+  kick(k: Kick | null) {
+    if (!k) { this.kk = null; return; }
+    const l = k.side === 'L' ? 0 : 1, s = l === 0 ? 1 : -1, key = `${k.side}${k.kind}${k.n ?? 0}`;
+    const c = this.kk ?? (this.kk = { l, key, ball: V(), r: k.r, inp: { s, kind: k.kind, bx: 0, by: 0, bz: 0, r: k.r, t: k.t, press: k.press, shoe: SHOE_M } });
+    c.l = l; c.key = key; c.ball.copy(k.ball); c.r = k.r;
+    const p = c.inp; p.s = s; p.kind = k.kind; p.t = k.t; p.press = k.press;
+  }
   setVisible(v: boolean) { this.root.visible = v; }
   /** 此刻（要换成的）手的摆法 */
   get hands(): HandsName { return this.hands1; }
@@ -527,7 +550,7 @@ export class Figure implements Avatar {
   /** 正被「外面」占着（做事时）：不是站着、在俯身、手伸着或拿着东西、头看着某处、身下垫着东西、合十或叠手 */
   get engaged(): boolean {
     const a = this.arms;
-    return this.poseName !== 'stand' || this.w.stand < 0.99 || this.bow > 0.02 || this.bowX > 0.03 || !!this.lookT || this.seat != null
+    return this.poseName !== 'stand' || this.w.stand < 0.99 || this.bow > 0.02 || this.bowX > 0.03 || !!this.lookT || this.seat != null || !!this.kk
       || !!a.L.reach || !!a.R.reach || a.L.rw > 0.03 || a.R.rw > 0.03 || a.L.joint.children.length > 0 || a.R.joint.children.length > 0
       || this.hands1 === 'pray' || this.hands1 === 'lap';
   }
@@ -628,7 +651,9 @@ export class Figure implements Avatar {
       // 跑着停下时两脚可能隔得远：前一只快落定了，后一只就跟着收（不在弓步里干站着）；隔得远的一步迈得稍久些
       const wide = Math.abs(FL.z - FR.z) > 0.45, gate = wide ? 0.7 : 0.8;
       const busy = (FL.c >= 0 && FL.c < gate) || (FR.c >= 0 && FR.c < gate);
-      if (!busy) {
+      // 要踢了：撑着的那只脚在哪就钉在哪（两脚一前一后站着踢也行），正收着的那一只快些落定；踢完再接着收拢
+      const plant = !!this.kk && this.kk.inp.t > -0.55 && !kickOver(this.kk.inp.kind, this.kk.inp.t), quick = plant ? 2.4 : 1;
+      if (!busy && !plant) {
         const a = FL.c < 0 ? FL : null, bF = FR.c < 0 ? FR : null;
         // 先收悬着的那只；隔得远（弓步）时先收远的那只——除非另一只还高高悬着
         const far = (p: Foot, q: Foot) => (Math.abs(p.z) >= Math.abs(q.z) ? p : q);
@@ -637,7 +662,7 @@ export class Figure implements Avatar {
       }
       for (const f of [FL, FR]) {
         if (f.c >= 0) {
-          f.c = Math.min(1, f.c + dt / (0.36 + 0.15 * Math.min(1, Math.max(0, Math.abs(f.cz0) - 0.25) / 0.35)));
+          f.c = Math.min(1, f.c + (quick * dt) / (0.36 + 0.15 * Math.min(1, Math.max(0, Math.abs(f.cz0) - 0.25) / 0.35)));
           f.z = lerp(f.cz0, 0, ease3(f.c));
           f.lift = Math.max(0, f.cl0 * (1 - f.c * 1.6)) + 0.03 * Math.min(1, Math.abs(f.cz0) / 0.12) * Math.sin(Math.PI * f.c);
           f.pitch *= Math.max(0, 1 - dt * 12);
@@ -646,16 +671,19 @@ export class Figure implements Avatar {
       }
     }
     this.wasMoving = moving;
-    this.contact.L = !FL.air; this.contact.R = !FR.air;
+    // 踢：脚照着时刻挪到哪、身子怎么跟
+    this.kickStep(dt);
+    const KB = this.kB;
+    this.contact.L = !FL.air && this.kFt[0][1] < 0.01; this.contact.R = !FR.air && this.kFt[1][1] < 0.01;
     const ph = this.phase;
     // 起伏。走：两脚都着地时身子最低；跑：单脚撑地（膝屈着）时最低、腾空时最高，平均也略低一点（膝不伸直）
     const bobA = lerp(0.008 + 0.024 * (stepLen / 0.7) * (stepLen / 0.7), clamp(0.028 + 0.004 * ga, 0.03, 0.05), run);
     const bob = A * bobA * 0.5 * (1 - Math.cos(4 * Math.PI * (ph - beta / 2)) * (1 - 2 * run)) + A * 0.02 * run;
     const sway = A * 0.013 * (1 - 0.5 * run) * Math.sin(2 * Math.PI * (ph - 0.05));
     // 骨盆与肩反着扭；跑起来两臂摆得大，肩扭得也多
-    const yawP = -A * (0.085 + 0.02 * run) * Math.cos(2 * Math.PI * ph), yawS = A * (0.06 + 0.05 * run) * Math.cos(2 * Math.PI * ph);
+    const yawP = -A * (0.085 + 0.02 * run) * Math.cos(2 * Math.PI * ph) + KB.yawP, yawS = A * (0.06 + 0.05 * run) * Math.cos(2 * Math.PI * ph) + KB.yawS;
     const gaitLean = A * (0.03 + 0.03 * Math.min(1.8, ga / 1.9) + 0.03 * run + 0.025 * run * clamp(ga - 3, 0, 2));
-    lean += gaitLean + A * (climb > 0 ? 0.26 : 0.14) * climb + A * clamp(this.accS * lerp(0.012, 0.022, run), -0.1, 0.13);
+    lean += gaitLean + A * (climb > 0 ? 0.26 : 0.14) * climb + A * clamp(this.accS * lerp(0.012, 0.022, run), -0.1, 0.13) + KB.lean;
     const idle = 1 - this.amp, breath = Math.sin(t * 1.3), drift = Math.sin(t * 0.37) * 0.5 + Math.sin(t * 0.23 + 1.3) * 0.5;
     // 跑起来两脚落得近中线一些
     const fx = lerp(FOOT_X, 0.05, run);
@@ -665,6 +693,14 @@ export class Figure implements Avatar {
     // 闲时的小动作：这一刻头、脊、两手该怎样
     this.gestureStep(dt, t);
     const G = this.gO;
+    // 踢的时候两手往两边张开一点：踢右脚左臂往前、右臂往后（踢左脚反过来）
+    if (KB.arm > 0.001) {
+      const w = ease3(clamp(KB.arm, 0, 1)), sw = clamp(KB.swing, 0, 1), s = this.kS;
+      G.wL = G.wR = w;
+      const fp = s > 0 ? G.pR : G.pL, fd = s > 0 ? G.dR : G.dL, fn = s > 0 ? G.nR : G.nL, bp = s > 0 ? G.pL : G.pR, bd = s > 0 ? G.dL : G.dR, bn = s > 0 ? G.nL : G.nR;
+      fp.set(-s * lerp(0.255, 0.29, sw), lerp(-0.235, -0.15, sw), lerp(0.1, 0.235, sw)); fd.set(-s * 0.62, -0.42, 0.66).normalize(); fn.set(-s * 0.1, -1, -0.2);
+      bp.set(s * lerp(0.265, 0.31, sw), lerp(-0.25, -0.2, sw), lerp(0.02, -0.115, sw)); bd.set(s * 0.78, -0.58, -0.24).normalize(); bn.set(s * 0.1, -1, 0.1);
+    }
 
     // —— 俯身（临界阻尼的弹簧：起落从容） ——
     {
@@ -679,8 +715,9 @@ export class Figure implements Avatar {
       const deep = -this.groundAt(0, 0.47) * W.kneel * smooth(0.45, 1, b);
       bHip += deep * 2.4; bNeck -= deep * 1.2; py += deep * 0.35; pz += deep * 0.45;
     }
-    py += -bob + idle * W.stand * 0.0015 * breath + G.lift;
-    const swayAll = sway + idle * W.stand * 0.004 * drift;
+    py += -bob + idle * W.stand * 0.0015 * breath + G.lift + KB.py;
+    pz += KB.pz;
+    const swayAll = sway + idle * W.stand * 0.004 * drift + KB.px;
     const px = swayAll + roll * (py - 0.09);
 
     // —— 看 ——
@@ -774,6 +811,53 @@ export class Figure implements Avatar {
     this.placeRigid();
     if (this.orns.length) this.placeOrn(dt, vLoc, yawP);
     this.loft.normals(); this.loft.commit();
+  }
+
+  /**
+   * 踢走一帧：照外面给的时刻（kick）算出踢的那只脚该在哪，记成「比本来站着的地方挪开了多少」；胯够不着就先屈一屈膝、往前送一点，
+   * 再够不着，脚收到够得着的地方（脚总连着腿）。换一只脚、换一样踢法、收住时，先前挪开的那一点慢慢归零，不跳。
+   */
+  private kickStep(dt: number) {
+    const k = this.kk, B = this.kB, live = !!k && this.poseName === 'stand' && this.w.stand > 0.9 && !kickOver(k.inp.kind, k.inp.t);
+    if (!live && !this.kAny) return;
+    const o = this.kOut, g = this.kG;
+    /** 踝离胯有多远（胯在 hx、hy、hz；脚在 x、y、z，斜 th） */
+    const leg = (x: number, y: number, z: number, th: number, hx: number, hy: number, hz: number) =>
+      _ka.set(x - hx, y + ANKLE * Math.cos(th) + 0.014 * Math.sin(th) - hy, z + ANKLE * Math.sin(th) - 0.014 * Math.cos(th) - hz).length();
+    const max = L_TH + L_SH - 0.005;
+    if (live) {
+      const f = k!.l === 0 ? this.fL : this.fR, p = k!.inp, sc = this.look.scale, b = this.root.worldToLocal(_kb.copy(k!.ball));
+      p.bx = b.x; p.by = b.y; p.bz = b.z; p.r = k!.r / sc; p.shoe = this.look.build === 'f' ? SHOE_F : SHOE_M;
+      g.x = f.x; g.y = f.y; g.z = f.z - 0.004;
+      kickPose(p, g, o);
+      this.kS = p.s; this.kLeg = k!.l;
+      // 碰上那一刻的踝，胯够得着么：不够就屈膝、往前送一点（快到跟前时才送）
+      // （胯往前送的那一点不算：起脚起得很晚时来不及送）
+      const C = contactFoot(p), need = Math.max(0, leg(C.x, C.y, C.z, C.pitch, -p.s * 0.034 + p.s * HIP_X, PELVIS - 0.057, 0.008) - max + 0.004);
+      const on = smooth(-0.42, -0.06, p.t) * (1 - smooth(FOLLOW[p.kind], DONE[p.kind], p.t));
+      o.py -= on * Math.min(0.055, need * 1.35); o.pz += on * Math.min(0.05, need * 0.8);
+    }
+    const rt = Math.min(1, dt * 18);
+    let rest = 0;
+    for (const key of KICK_BODY) { B[key] += ((live ? o[key] : 0) - B[key]) * rt; rest = Math.max(rest, Math.abs(B[key])); }
+    if (live) {
+      const s = k!.inp.s, d = leg(o.x, o.y, o.z, o.pitch, B.px + s * HIP_X * Math.cos(B.yawP), PELVIS + B.py - 0.045, B.pz - s * HIP_X * Math.sin(B.yawP));
+      if (d > max) { const q = 1 - max / d; o.x -= _ka.x * q; o.y -= _ka.y * q; o.z -= _ka.z * q; }
+    }
+    for (let l = 0; l < 2; l++) {
+      const on = live && k!.l === l ? k!.key : '', off = this.kOff[l], res = this.kRes[l], ft = this.kFt[l];
+      if (on) { off[0] = o.x - g.x; off[1] = o.y - g.y; off[2] = o.z - g.z; off[3] = o.pitch; off[4] = o.yaw; } else off.fill(0);
+      if (on !== this.kOn[l]) { for (let i = 0; i < 5; i++) res[i] = ft[i] - off[i]; this.kOn[l] = on; }
+      const dk = Math.max(0, 1 - dt * (on ? 15 : 9));
+      for (let i = 0; i < 5; i++) { res[i] *= dk; if (Math.abs(res[i]) < 1e-5) res[i] = 0; ft[i] = off[i] + res[i]; rest = Math.max(rest, Math.abs(ft[i])); }
+      this.kAmt[l] = Math.min(1, Math.hypot(ft[0], ft[1], ft[2]) / 0.03);
+    }
+    if (!live && rest < 1e-4) {
+      // 全放回去了：归零（从此与没踢过一样）
+      this.kAny = false; this.kOn[0] = this.kOn[1] = ''; this.kAmt[0] = this.kAmt[1] = 0;
+      for (let l = 0; l < 2; l++) { this.kOff[l].fill(0); this.kRes[l].fill(0); this.kFt[l].fill(0); }
+      for (const key of KICK_BODY) B[key] = 0;
+    } else this.kAny = true;
   }
 
   /**
@@ -1056,6 +1140,11 @@ export class Figure implements Avatar {
       const ex = q.x - _bc.x, ez = q.z - _bc.z, dd = Math.hypot(ex, ez);
       dep = _bc.y + 0.014 - dd;
       if (out) { if (dd > 1e-5) out.set(ex / dd, 0, ez / dd); else out.set(Math.sin(this.stT[0]), 0, Math.cos(this.stT[0])); }
+      // 踢的时候大腿抬平了，是一片朝上的面：往上出去比往外近，就往上（佩搭在腿面上，不是从腿里头横着穿过去）
+      if (dep > 0 && this.kLift > 0) {
+        const top = this.topY(q.x, q.z), up = top + 0.014 - q.y;
+        if (top >= 0 && up > 0 && up < dep) { dep = up; if (out) out.set(0, 1, 0); }
+      }
     }
     const g = this.groundAt(q.x, q.z) + 0.01 - q.y;
     if (g > dep) { dep = g; if (out) out.set(0, 1, 0); }
@@ -1122,6 +1211,25 @@ export class Figure implements Avatar {
       py = vy; pr = vr;
     }
     return hi < 0 ? this.groundAt(x, z) : hi;
+  }
+  /**
+   * 踢的时候：衣身（下摆各圈，连着胯上的头两圈——大腿抬平了，腿面就是从下摆最上一圈接到胯上的那一片）在 (x, z) 处最高的那一面有多高；
+   * 这一处没有衣身是 −1
+   */
+  private topY(x: number, z: number): number {
+    const NL = this.nlow, S = this.segs, L = this.loft, P = L.pos;
+    let py = 0, pg = 0, hi = -1;
+    for (let j = 0; j < NL + 2; j++) {
+      const k = j - NL, cx = k < 0 ? this.rc[j * 3] : this.stC[k * 3], cz = k < 0 ? this.rc[j * 3 + 2] : this.stC[k * 3 + 2];
+      let f = ((Math.atan2(x - cx, z - cz) - (k < 0 ? this.rtw[j] : this.stT[k]) + Math.PI) / (2 * Math.PI)) * S;
+      f = ((f % S) + S) % S;
+      const i = Math.floor(f), t = f - i, o0 = L.at(0, 2 + j, i) * 3, o1 = L.at(0, 2 + j, Math.min(S, i + 1)) * 3;
+      // 这一圈在这个方向上比这一点远多少（正的：这一点在圈里）
+      const vy = lerp(P[o0 + 1], P[o1 + 1], t), g = Math.hypot(lerp(P[o0], P[o1], t) - cx, lerp(P[o0 + 2], P[o1 + 2], t) - cz) - Math.hypot(x - cx, z - cz);
+      if (j > 0 && pg * g <= 0 && Math.abs(g - pg) > 1e-6) hi = Math.max(hi, lerp(py, vy, pg / (pg - g)));
+      py = vy; pg = g;
+    }
+    return hi;
   }
   /** 衣身在 (x, y, z) 那一高、朝那一边的样子（测试量佩有没有插进布里用）：圈心与半径 */
   surfaceAt(x: number, y: number, z: number): { cx: number; cz: number; r: number; lap: number | null } {
@@ -1553,10 +1661,28 @@ export class Figure implements Avatar {
     return n;
   }
   private ball(n: number, x: number, y: number, z: number, r: number, l: number) {
-    if (n >= MAX_BALL) return n;
+    if (n >= MAX_BALL || (this.kLift > 0 && l === this.kLeg && y + r * 0.6 < this.kCut)) return n;
     const B = this.balls, o = n * 5;
     B[o] = x; B[o + 1] = y; B[o + 2] = z; B[o + 3] = r; B[o + 4] = l;
     return n + 1;
+  }
+  /**
+   * 踢的时候前襟掀开：脚抬到身前，朝着那条腿的那一边，摆脚顺着小腿缩到踝上一截（往两边渐渐放下来），脚与一截裤腿露在外头；
+   * 摆脚以下的那一截腿、脚就不再由布裹着。掀是立刻的（腿一抬就顶开），落下来带滞后。短衣的摆本来就高，够不着就不掀
+   */
+  private kickHem(legs: boolean, px: number, pz: number, dt: number, ws: number) {
+    if (this.kLift <= 0 && this.kB.open < 1e-3) return;
+    const l = this.kLeg, S = this.segs, K = this.legK[l], A = this.legA[l];
+    let want = 0;
+    if (legs && this.kOn[l] && this.kOut.open > 0) {
+      const d = K.distanceTo(A) || 1, e = Math.min(1, (KICK_SHOW * (this.kk?.inp.r ?? 0.11)) / d), ex = A.x + (K.x - A.x) * e - px, ez = A.z + (K.z - A.z) * e - pz, n = Math.hypot(ex, ez);
+      if (n > 0.05) { this.kDx = ex / n; this.kDz = ez / n; }
+      want = this.kOut.open * clamp(A.y + (K.y - A.y) * e - this.hem, 0, KICK_LIFT);
+    }
+    this.kLift = want >= this.kLift ? want : this.kLift + (want - this.kLift) * Math.min(1, dt * 8);
+    if (this.kLift < 1e-3) { this.kLift = 0; this.kCut = -1e9; return; }
+    for (let i = 0; i <= S; i++) this.kL[i] = this.kLift * ws * smooth(0.1, 0.93, this.sn[i] * this.kDx + this.cs[i] * this.kDz);
+    this.kCut = this.hem + this.kLift - 0.02;
   }
   /**
    * y 高处、上下各 half 厚的这一层里，腿（与抬起的脚）的横截面：每个球在这一层里的那一片是一个圆。四个数一组自 out[off] 写起：
@@ -1604,13 +1730,43 @@ export class Figure implements Avatar {
     }
   }
   /** 第 q 层的腿在 (dx, dz) 方向上、离圈心 (cx, cz) 最远到哪（两条腿取大的）；连外接圆都不过 atLeast 就不细算，直接给外接圆的（不会大过它） */
-  private legReach(q: number, cx: number, cz: number, dx: number, dz: number, atLeast = -1) {
+  private legReach(q: number, cx: number, cz: number, dx: number, dz: number, atLeast = -1, kickBase = -1) {
     const S = this.slab, o = q * MAX_BALL * 4, n = this.slabN[q], Bb = this.slabB, b = q * 6;
     const b0 = Bb[b + 2] < 0 ? 0 : (Bb[b] - cx) * dx + (Bb[b + 1] - cz) * dz + Bb[b + 2], b1 = Bb[b + 5] < 0 ? 0 : (Bb[b + 3] - cx) * dx + (Bb[b + 4] - cz) * dz + Bb[b + 5];
     if (Math.max(b0, b1) <= atLeast) return Math.max(b0, b1);
     let h = 0;
-    for (let c = 0; c < n; c++) { const w = o + c * 4, v = (S[w] - cx) * dx + (S[w + 1] - cz) * dz + S[w + 2]; if (v > h) h = v; }
+    for (let c = 0; c < n; c++) {
+      const w = o + c * 4;
+      let v = (S[w] - cx) * dx + (S[w + 1] - cz) * dz + S[w + 2];
+      if (kickBase >= 0 && (S[w + 3] < 0.5 ? 0 : 1) === this.kLeg) v = this.kickWrap(S[w] - cx, S[w + 1] - cz, S[w + 2], dx, dz, kickBase, v);
+      if (v > h) h = v;
+    }
     return h;
+  }
+  /** 第 q 层里两条腿在 (dx, dz) 这个方向上各到多远（踢的那条按 kickWrap；没有是 −1）：写进 sup */
+  private sup = [0, 0];
+  private legSup(q: number, cx: number, cz: number, dx: number, dz: number, base: number) {
+    const S = this.slab, o = q * MAX_BALL * 4, n = this.slabN[q], out = this.sup;
+    out[0] = out[1] = -1;
+    for (let c = 0; c < n; c++) {
+      const w = o + c * 4, l = S[w + 3] < 0.5 ? 0 : 1;
+      let h = (S[w] - cx) * dx + (S[w + 1] - cz) * dz + S[w + 2];
+      if (l === this.kLeg) h = this.kickWrap(S[w] - cx, S[w + 1] - cz, S[w + 2], dx, dz, base, h);
+      if (h > out[l]) out[l] = h;
+    }
+  }
+  /**
+   * 踢的那条腿伸得远，布按真的绷着的样子裹：从身子（这一圈本来的半径 a）拉到腿（离圈心 e、半径 rho）的那条切线，在 (dx, dz) 这个方向上有多远。
+   * 平时的裹法（far：圆在这个方向上最远的那一点）迈步时够用、也稳当；可腿伸到身前半米，往两边就撑得像一口宽钟。
+   * 正对着腿的那十来度仍用平时的裹法（网格有粗有细，尖上留点余量，腿才不会从两点之间戳出来），往两边渐渐换成切线
+   */
+  private kickWrap(ex: number, ez: number, rho: number, dx: number, dz: number, a: number, far: number) {
+    const d = Math.hypot(ex, ez);
+    if (d < 0.12) return far;
+    const c = (ex * dx + ez * dz) / d;
+    if (c > 0.978 || c < -0.2) return far;
+    const D = Math.acos(c), p = Math.acos(clamp((a - rho) / d, -1, 1)), hull = D >= p ? a : a / Math.cos(p - D);
+    return hull >= far ? far : lerp(far, hull, smooth(0.2, 0.64, D) * smooth(0, 0.08, this.kLift));
   }
   /**
    * 最下一圈各处要不要顺着腿往上缩、缩多少（写进 rideL，左右抹匀）：布在这个方向上撑到「本来的半径 + STRETCH」还裹不住腿，
@@ -1668,8 +1824,10 @@ export class Figure implements Avatar {
     x += W.sit * s * 0.07 + W.crouch * s * 0.1 + W.bench * s * 0.088; y += W.sit * 0.05 + W.crouch * 0.004; z += W.sit * 0.17 + W.crouch * 0.03 + W.bench * 0.012;
     // 仰卧：两腿伸直，脚跟着席、脚尖朝天
     x += W.lie * s * LIE_FOOT.x; y += W.lie * LIE_FOOT.y; z += W.lie * LIE_FOOT.z;
-    m.position.set(x, y, z);
-    const qs = this.q1.setFromEuler(this.e1.set(f.pitch + f.tilt * W.stand, s * 0.13, 0, 'YXZ'));
+    // 踢：挪开了多少（没在踢是 0）
+    const kf = this.kFt[f === this.fL ? 0 : 1];
+    m.position.set(x + kf[0], y + kf[1], z + kf[2]);
+    const qs = this.q1.setFromEuler(this.e1.set(f.pitch + f.tilt * W.stand * (1 - this.kAmt[f === this.fL ? 0 : 1]) + kf[3], s * 0.13 + kf[4], 0, 'YXZ'));
     if (W.kneel > 0.001) qs.slerp(this.q2.setFromEuler(this.e1.set(Math.PI - 0.27 + 0.1 * b, s * 0.1, 0, 'YXZ')), W.kneel);
     if (W.crouch > 0.001) qs.slerp(this.q2.setFromEuler(this.e1.set(0.02, s * 0.3, 0, 'YXZ')), W.crouch);
     if (W.sit > 0.001) qs.slerp(this.q2.setFromEuler(this.e1.set(0.5, -s * 1.2, 0, 'YXZ')), W.sit);
@@ -1694,6 +1852,8 @@ export class Figure implements Avatar {
         const s = l === 0 ? 1 : -1, f = l === 0 ? FL : FR;
         const H = this.legH[l].set(px + s * HIP_X * Math.cos(yawP), py - 0.045, pz - s * HIP_X * Math.sin(yawP));
         const A = this.legA[l].set(f.x, f.y + ANKLE + Math.sin(Math.max(0, f.pitch)) * 0.11, f.z - 0.02);
+        // 踢的那条腿：踝在脚此刻的地方
+        if (this.kAmt[l] > 0) { const m = l === 0 ? this.feet.L : this.feet.R; A.lerp(_kb.set(0, ANKLE, -0.014).applyQuaternion(m.quaternion).add(m.position), this.kAmt[l]); }
         const d = this.t1.subVectors(A, H); let dist = d.length();
         const maxR = L_TH + L_SH - 0.002; if (dist > maxR) dist = maxR;
         const n = d.normalize();
@@ -1727,19 +1887,21 @@ export class Figure implements Avatar {
     this.footW[0] = this.footW[1] = 0;
     if (legs) for (let l = 0; l < 2; l++) {
       const f = l === 0 ? FL : FR, m = l === 0 ? this.feet.L : this.feet.R;
-      this.footW[l] = ws * (f.air ? smooth(0.02, 0.07, f.lift) : 0);
+      this.footW[l] = ws * Math.max(f.air ? smooth(0.02, 0.07, f.lift) : 0, this.kAmt[l] > 0 ? smooth(0.02, 0.07, this.kFt[l][1]) : 0);
       if (this.footW[l] < 0.01) continue;
       for (let q = 0; q < 3; q++) {
         const b = FOOT_BALL[q], v = this.t3.set(b[0], b[1], b[2]).applyQuaternion(m.quaternion).add(m.position), fo = (l * 3 + q) * 3;
         this.footP[fo] = v.x; this.footP[fo + 1] = v.y; this.footP[fo + 2] = v.z;
       }
     }
+    this.kickHem(legs, px, pz, dt, ws);
     if (legs) this.buildBalls(legT); else this.nBall = 0;
     // 每一圈管它上下各半个圈距的那一层：各层里腿的横截面先量好（按站着时各圈的高）；抬起来的点到它所在的那一层去取
     const half = 0.5 * Math.max(0.02, hy - this.hem - ride) / NL, Y0 = this.hem + ride, SN = this.slabN;
     for (let q = 0; q < NL; q++) { SN[q] = legs ? this.legCircles(Y0 + 2 * half * q, half, this.slab, q * MAX_BALL * 4) : 0; this.bound(q); }
     const qd = Math.min(NL - 1, Math.round(RIDE_DY / (2 * half))), invSpan = 1 / Math.max(0.1, hy - this.hem - ride);
     let rideAny = false;
+    const kUp = this.kLift > 0;
     // 仰卧：下摆不是一圈圈横着的，是顺着伸直的两腿铺开的一段段竖着的截面——上面盖着腿，两边垂到席上，底下贴着席。
     // 换姿态的半途按 lie 的份量在两种摆法之间逐点过渡
     const Wl = W.lie, nW = 1 - Wl, flatOnly = nW < 0.001;
@@ -1770,7 +1932,7 @@ export class Figure implements Avatar {
       const w1 = this.flare * (1 - u) * Math.sqrt(Math.sqrt(1 - u));
       // 最下一圈：哪一边的腿叉得太远，那一边的摆脚顺着腿往上缩（量一次，往上各圈按 1−u 递减）
       if (j === 0) rideAny = this.rideUp(nc > 0 && ws > 0.3 && this.ga > RUN_A - 0.2, qd, 2 * half * qd, cx, cz, ia, ibF, ibB, inv, sP, cP, ws, filt ? dt : 1);
-      const rate = filt ? Math.min(1, dt * lerp(9, 32, u)) : 1;
+      const rate = filt ? Math.min(1, dt * lerp(kUp ? 24 : 9, 32, u)) : 1;
       const kS = 55, hemUp = Math.pow(1 - u, 1.5), foldA = (0.075 * ws + 0.025 * (1 - ws)) * Math.pow(1 - u, 1.2), fold = this.fold;
       const stepClamp = this.hemOn && j <= 3, gPad = 0.015 + j * 0.012;
       const ro = j * (S + 1);
@@ -1785,7 +1947,7 @@ export class Figure implements Avatar {
         let r = Math.pow(sP[i] * ia + cP[i] * (c0 >= 0 ? ibF : ibB), inv) * (1 + foldA * fold[i] + (flA > 1e-5 ? flA * (s3[i] * fc - c3[i] * fs) : 0));
         const dxn = s0 * ctw + c0 * stw, dzn = c0 * ctw - s0 * stw;      // 这一点的方向（含骨盆的扭转）
         // 这一处顺着腿缩上去了：布按缩到的那个高度上钟的宽窄（越往上越收，不是整片平着抬起来成一圈帽檐），腿也在那个高度上量
-        const lift = rideAny ? this.rideL[i] * (1 - u) : 0;
+        const lift = rideAny || kUp ? Math.max(rideAny ? this.rideL[i] : 0, kUp ? this.kL[i] : 0) * (1 - u) : 0;
         if (lift > 0.01 && ws > 0.02) {
           const v2 = Math.max(0, 1 - u - lift * invSpan), w2 = this.flare * v2 * Math.sqrt(Math.sqrt(v2));
           const ra = (0.17 + 0.068 * w2) / (0.17 + 0.068 * w1), rb = c0 >= 0 ? (0.118 + 0.082 * w2) / (0.118 + 0.082 * w1) : (0.128 + 0.07 * w2) / (0.128 + 0.07 * w1);
@@ -1799,10 +1961,18 @@ export class Figure implements Avatar {
           let h0 = SB[qb + 2] < 0 ? -1 : (SB[qb] - cx) * dxn + (SB[qb + 1] - cz) * dzn + SB[qb + 2];
           let h1 = SB[qb + 5] < 0 ? -1 : (SB[qb + 3] - cx) * dxn + (SB[qb + 4] - cz) * dzn + SB[qb + 5];
           // （外接圆都离布还远：不必一个个圆去比，拿外接圆当上限就够了）
-          if (Math.max(h0, h1) > base - 0.08) {
+          if (kUp && lift > 0.01) {
+            // 踢时掀开的那一边，一圈圈挤在一起：各取上下两层之间的一份，不然相邻两圈落在同一层里，腿面上就一级一级的
+            const qf = clamp((cy + lift - Y0) / (2 * half), 0, NL - 1), qa = Math.floor(qf), qb = Math.min(NL - 1, qa + 1), fr = qf - qa, sp = this.sup;
+            this.legSup(qa, cx, cz, dxn, dzn, base); const a0 = sp[0], a1 = sp[1];
+            this.legSup(qb, cx, cz, dxn, dzn, base);
+            h0 = a0 < 0 || sp[0] < 0 ? Math.max(a0, sp[0]) : lerp(a0, sp[0], fr); h1 = a1 < 0 || sp[1] < 0 ? Math.max(a1, sp[1]) : lerp(a1, sp[1], fr);
+          } else if (Math.max(h0, h1) > base - 0.08) {
             h0 = h1 = -1;
             for (let c = 0; c < nv; c++) {
-              const w = ob + c * 4, h = (SL[w] - cx) * dxn + (SL[w + 1] - cz) * dzn + SL[w + 2];
+              const w = ob + c * 4;
+              let h = (SL[w] - cx) * dxn + (SL[w + 1] - cz) * dzn + SL[w + 2];
+              if (kUp && (SL[w + 3] < 0.5 ? 0 : 1) === this.kLeg) h = this.kickWrap(SL[w] - cx, SL[w + 1] - cz, SL[w + 2], dxn, dzn, base, h);
               if (SL[w + 3] < 0.5) { if (h > h0) h0 = h; } else if (h > h1) h1 = h;
             }
           }
@@ -1821,11 +1991,12 @@ export class Figure implements Avatar {
         let x = cx + k * dxn, z = cz + k * dzn;
         let y = cy + lift + B.rise * (c0 > 0 ? Math.pow(c0, 1.5) : 0) + B.riseW * kneeDown * Math.pow(0.5 + 0.5 * c0, 0.55);
         // 站着：坡上下摆随地面斜；腿把布顶出去多少，摆脚就被带起来一点
-        if (ws > 0.02) y += ws * (climb * (z - pz) * (1 - u) + clamp((k - base) * pushK, 0, pushMax) * hemUp);
+        // （踢时掀开的那一边，摆脚多高已经定好了，不再另外带起来：只抬不收，前襟就离开小腿、撅出去一截）
+        if (ws > 0.02) y += ws * (climb * (z - pz) * (1 - u) + clamp((k - base) * pushK, 0, pushMax) * hemUp * (kUp ? 1 - this.kL[i] / this.kLift : 1));
         if (backUp > 1e-4 && dzn < 0) y -= backUp * dzn;
         if (nc && Math.abs(y - cy - lift) > 0.012) {
           // 摆脚被带起来（或在坡上斜下去）了：在它此刻的高度上再量一次腿——腿是斜的，换了高度就换了地方，布还得裹得住
-          const h = this.legReach(clamp(Math.round((y - Y0) / (2 * half)), 0, NL - 1), cx, cz, dxn, dzn, k / Math.max(ws, 1e-3)) * ws;
+          const h = this.legReach(clamp(Math.round((y - Y0) / (2 * half)), 0, NL - 1), cx, cz, dxn, dzn, k / Math.max(ws, 1e-3), kUp ? base : -1) * ws;
           if (h > k) { k = h; if (i < S) this.rho[ro + i] = k; x = cx + k * dxn; z = cz + k * dzn; }
         }
         if (seated) y += this.groundAt(x, z, soft) * Math.pow(1 - u, dropE);
@@ -1976,7 +2147,7 @@ export class Figure implements Avatar {
     const flat = W.stand < 0.98;
     for (let r = 0; r < 4; r++) {
       // （裤腿上宽下收，束在袜口；最上一圈收拢——万一露出衣摆，也是收进布里的样子，不是一截切开的管子）
-      const t = bare ? Math.min(1, r / 2) : lerp(r / 3, HOSE_T[r], hk), ln = bare ? kneeLen : len, up2 = r === 3 ? (bare ? 0.17 : thighUp) : 0;
+      const t = bare ? Math.min(1, r / 2) : lerp(r / 3, HOSE_T[r], hk), ln = bare ? kneeLen : len, up2 = r === 3 ? (bare ? 0.17 - 0.1 * (this.kAmt[l] > 0 ? smooth(0.08, 0.28, this.kFt[l][1]) : 0) : thighUp) : 0;
       const rad = (bare ? CALF[r] : lerp(lerp(0.041, 0.037, t), HOSE_R[r], hk)) * vis;
       const cx = base.x + dir.x * ln * t + th.x * up2, cy = base.y + dir.y * ln * t + th.y * up2, cz = base.z + dir.z * ln * t + th.z * up2;
       for (let i = 0; i <= SK; i++) {
@@ -1994,4 +2165,6 @@ const _ga = V(), _gt = V(), _gf = V(), _gn = V(), _wx = V(), _wy = V(), _wz = V(
 const _hm0 = new THREE.Matrix4(), _hm1 = new THREE.Matrix4(), _hm2 = new THREE.Matrix4(), _hp = V(), _hp0 = V(), _hp1 = V(), _hs = V(), _hs0 = V(), _hs1 = V(), _cp = V();
 const _hq = new THREE.Quaternion(), _hq0 = new THREE.Quaternion(), _hq1 = new THREE.Quaternion();
 const _op = V(), _oq = V(), _od = V(), _ox = V(), _oz = V(), _ob = V(), _oo = V(), _ow = V(), _oq2 = V();
+const _kb = new THREE.Vector3(), _ka = new THREE.Vector3();
+const KICK_BODY = ['px', 'py', 'pz', 'lean', 'yawP', 'yawS', 'arm', 'swing', 'open'] as const;
 const _ax = new THREE.Vector3(1, 0, 0), _ay = new THREE.Vector3(0, 1, 0), _az = new THREE.Vector3(0, 0, 1), _q3 = new THREE.Quaternion();

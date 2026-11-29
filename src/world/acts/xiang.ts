@@ -451,7 +451,7 @@ function make(k: Anlewo, d: Def): Act | null {
       // 机位：退到人的侧后方，人在画面一角，他看的东西在画面当中；挡着就换一处（frame）
       const f = d.cam ? { pos: new THREE.Vector3(...d.cam), look: target.clone() } : frame(k, st, gy, dir, right, target, dist > 30);
       k.nav.setPose({ pos: f.pos, look: f.look, fov: 40, yaw: 26, up: 16, down: 8 });
-      act.state = { kind: 'xiang', title: d.label, hint: '站定，看一会儿', found: k.found.has(d.gua), progress: 0 };
+      act.state = { kind: 'xiang', title: d.label, hint: '站定，且看片刻', found: k.found.has(d.gua), progress: 0 };
       k.emitAct();
     },
     exit() { k.player.av.lookAt(null); try { undo?.(); } catch (e) { console.warn(`观象「${d.label}」收拾出错`, e); } undo = undefined; },

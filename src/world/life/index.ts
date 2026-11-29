@@ -43,7 +43,7 @@ export interface Life {
   npcs: Record<string, Npc>;
   /** 人不能穿过去的（人和大牲口）：每帧就地更新 */ blockers: Array<{ x: number; z: number; r: number }>;
   setSeason(s: Season): void;
-  update(dt: number, t: number, o: { hour: number; night: number; rain: number; snow: number; player: THREE.Vector3; camera: THREE.Camera }): void;
+  update(dt: number, t: number, o: { hour: number; night: number; rain: number; snow: number; player: THREE.Vector3; camera: THREE.Camera; /** 省着点算、画面跑得快不快（见 person.ts 的 Ctx.lite、Ctx.quick） */ lite?: boolean; quick?: boolean }): void;
   /** 不是人的那些生灵（鸡犬牛羊……，见 fauna/index.ts）：做事、别的几路要用 */
   fauna?: Fauna;
   /** 村里人的日程与动作每帧花了多少毫秒（平滑过的；量性能用） */
@@ -53,7 +53,7 @@ export interface Life {
 /** 声音那一路认得的名字；新添的名字在那边做出来之前先借哪一声（null 不出声） */
 const KNOWN = new Set<string>(SHOT_NAMES);
 /** 不照名册、临时改了的那几件事此刻怎么说 */
-const OFF_PLAN: Record<string, string> = { gather: '货郎来了，跑到茶亭前围着看', noon: '还坐在埂上，等家里把饭送来', play: '和伙伴们在槐树南边的空地上玩' };
+const OFF_PLAN: Record<string, string> = { gather: '货郎来了，正围在茶亭前看', noon: '还坐在埂上，等家里送饭来', play: '同伙伴在槐树南边空地上玩' };
 const STANDIN: Record<string, string | null> = { clapper: 'knock', sickle: 'broom', sheaf: null, flail: 'pound', winnow: null, millstone: null, dig: 'hoe', pluck: null, loom: 'knock', split: null, chop: 'hammer', whip: null, wood: 'knock', murmur: null, kidsLaugh: 'laugh', greet: null, drumrim: 'drum', bucketLift: 'bucket', pole: null };
 
 export function createLife(o: LifeOpts): Life {
@@ -81,8 +81,8 @@ export function createLife(o: LifeOpts): Life {
     get doing() {
       const s = planNow(p.id, c.hour, c.season, !c.fair);
       if (!p.here) return s?.doing ?? '';
-      if (p.talkTo) return `站在路上和${p.talkTo.name}说话`;
-      if (p.act == null) return '收了工，正往家里去';
+      if (p.talkTo) return `站在路上与${p.talkTo.name}说话`;
+      if (p.act == null) return '收了工，正往家走';
       if (s?.act !== p.act) return OFF_PLAN[p.act] ?? s?.doing ?? '';
       return p.walking && p.trip ? `正往${s.where}去，${s.doing}` : s.doing;
     },
@@ -109,7 +109,7 @@ export function createLife(o: LifeOpts): Life {
     update(dt, t, e) {
       c.dt = Math.min(dt, 0.1); c.t = t; c.frame++;
       c.hour = e.hour; c.night = e.night; c.rain = e.rain; c.snow = e.snow;
-      c.player.copy(e.player); c.camera = e.camera;
+      c.player.copy(e.player); c.camera = e.camera; c.lite = e.lite === true; c.quick = e.quick === true;
       e.camera.updateMatrixWorld();
       c.camPos.setFromMatrixPosition(e.camera.matrixWorld);
       frustum.setFromProjectionMatrix(pm.multiplyMatrices((e.camera as THREE.PerspectiveCamera).projectionMatrix, e.camera.matrixWorldInverse));

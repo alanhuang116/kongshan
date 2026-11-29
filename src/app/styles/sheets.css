@@ -286,4 +286,5 @@ input[type='range']::-moz-range-thumb { width: 22px; height: 22px; border-radius
 /* 声与画：最上面一行画质 */
 .quality-row { border-top: 0; padding-top: 2px; margin-bottom: 6px; }
 .quality-reload { margin-left: 4px; font-size: 12.5px; }
+.quality-read { margin-top: 2px; font-variant-numeric: tabular-nums; }
 @media (pointer: coarse) { .quality-reload { min-height: 44px; } }

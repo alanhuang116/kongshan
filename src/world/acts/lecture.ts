@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import type { Anlewo } from '../Anlewo';
 import type { Act } from './types';
 import { SITE, houseY } from '../site';
-import { HINTS, QUIZ_IN, REPLY } from '../../data/lecture';
+import { DUSK, HINTS, NOTES, QUIZ_IN, REPLY } from '../../data/lecture';
 import { MASTER_SEAT, SEATS, STAND, seatPos, seatVia, startLecture, type LectureState } from '../play/lecture';
 import { T } from '../play/study/schedule';
 import { SCHOOL_Y, atHouse } from '../life/spots';
@@ -96,7 +96,7 @@ export function create(k: Anlewo): Act | null {
   }));
   function compose(force = false) {
     const v = L.view(), pl = v.plan, ph = v.phase;
-    if (!pl) return;
+    if (!pl || !v.on) return;
     const n = pl.lesson.lines.length, g = pl.lesson.gua;
     const answered = ph.kind === 'ask' ? v.answers.find((a) => a.q === ph.i) : undefined;
     const s = `${pl.id}|${ph.kind}|${'i' in ph ? ph.i : ''}|${v.seats.map((x) => x.kind + x.who).join(',')}|${v.mySeat}|${v.pending}|${sat}|${going}|${walk ? 1 : 0}|${answered ? answered.pick : ''}|${v.board.map((b) => b.score).join(',')}`;
@@ -128,7 +128,7 @@ export function create(k: Anlewo): Act | null {
     } else if (ph.kind === 'show') {
       const rows = v.board.map((b, i) => `${cn(i + 1)}　${b.name}${b.kid ? '（村塾）' : b.peer ? '（同游）' : ''}　答对${cn(b.right)}题　${cn(b.score)}分`);
       const mine = v.board.find((b) => b.me);
-      set({ kind: 'lecture', title: '听讲', count: g.name, who: '邵先生', said: '今日就到这里。', text: rows.join('\n') || '这一回没有人作答。', hint: mine ? '' : '这一回你没有作答', choices: [{ id: 'done', label: '起身' }], done: !!mine });
+      set({ kind: 'lecture', title: '听讲', count: g.name, who: '邵先生', said: '今日就到这里。', text: rows.join('\n') || '这一回无人作答。', hint: mine ? '' : '这一回你未作答', choices: [{ id: 'done', label: '起身' }], done: !!mine });
     }
     if (fresh && ph.kind === 'ask' && !answered) k.sfx('page', { vel: 0.25 });
   }
@@ -141,11 +141,13 @@ export function create(k: Anlewo): Act | null {
     on: () => L.on,
     enter() {
       sat = -1; going = -1; walk = null; sig = ''; doneT = 0; stoodT = 0;
-      L.attending = true;
+      L.attending = true; L.dusked = false;
       const av = p().av;
       av.setHands('sleeve', 0.4);
       av.lookAt(new THREE.Vector3(MASTER_SEAT.x, SCHOOL_Y + 1.15, MASTER_SEAT.z));
       k.nav.setPose(standCam(), 1.6);
+      // 走到了却没有讲（路上散了、天黑了）：说一声，一会儿自己走开（update 里）
+      if (!L.on) k.note(NOTES.none, 'study');
       compose(true);
     },
     exit() {
@@ -158,9 +160,14 @@ export function create(k: Anlewo): Act | null {
     update(dt) {
       stepWalk(dt);
       if (stoodT > 0) stoodT -= dt;
-      const v = L.view(), ph = v.phase;
-      // 讲散了：面板再留一会儿，自己起身
-      if (!v.plan || ph.kind === 'done') { doneT += dt; if (doneT > 1.2 && !walk) { if (sat >= 0) standUp(() => k.exitAct()); else k.exitAct(); } return; }
+      const v = L.view();
+      // 讲散了（讲完了，或到了晚上）：面板再留一会儿，自己起身。到了晚上才散的，先生说一句
+      if (!v.on) {
+        if (L.dusked && sig !== 'dusk') { sig = 'dusk'; set({ kind: 'lecture', compact: true, title: '听讲', who: '邵先生', text: DUSK, choices: [{ id: 'done', label: sat >= 0 ? '起身走开' : '走开' }] }); }
+        doneT += dt;
+        if (doneT > (L.dusked ? 3 : 1.2) && !walk) { if (sat >= 0) standUp(() => k.exitAct()); else k.exitAct(); }
+        return;
+      }
       // 要的那一席坐定了：走过去坐下；让人先坐了：说一声
       if (going < 0 && sat < 0 && !walk && v.mySeat != null) goSit(v.mySeat);
       if (L.lostSeat) { L.lostSeat = false; k.note(HINTS.lost, 'study'); }

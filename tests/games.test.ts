@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { dice, hash, roll } from '../src/world/play/games/dice';
 import { COST, DODGE, LI_MAX, PECK, POUNCE, ROUNDS, apply, can, fresh, legal, pick, resolve, verdict, type Bird, type Move } from '../src/world/play/games/cock';
-import { R, TOUCH_Y, apexTime, bounce, fromInts, hitTime, judge, kick, posAt, toInts, touchWindow, type V3 } from '../src/world/play/games/ball';
+import { BACK, EARLY, LATE, LEAD, R, REACH, SPAN, TOUCH_Y, WIN, ZONE, apexTime, bounce, fromInts, hitTime, jugApex, judge, kick, needleAt, passApex, posAt, toInts, type V3 } from '../src/world/play/games/ball';
 import { HOU, crossTarget, loose, ring, shotFrom, shotInts, speedOf, arrowAt, type Target } from '../src/world/play/games/arrow';
 import { Lap, type Mark } from '../src/world/play/games/lap';
 import { Match, OP, type TgLike } from '../src/world/play/games/match';
@@ -126,13 +126,38 @@ describe('鞠', () => {
     const T = hitTime(f, TOUCH_Y);
     expect(T).toBeGreaterThan(1.1); expect(T).toBeLessThan(1.8);
   });
-  it('接：正好那一段里才踢得着，越准越好；连踢越久越窄', () => {
-    expect(judge(0, 0)).toBe(1);
-    expect(judge(0.1, 0)).toBeGreaterThan(0);
-    expect(judge(-0.25, 0)).toBe(-1);
-    expect(judge(0.12, 40)).toBe(-1);
-    expect(touchWindow(40)).toBeLessThan(touchWindow(0));
-    expect(touchWindow(1000)).toBeGreaterThan(0.08);
+  it('接：表上针在「正好」里的每一刻按都算，越准越好；两头各多让一点，再早再晚都踢个空', () => {
+    expect(judge(LEAD)).toBe(1);
+    for (let left = 1.2; left > -0.2; left -= 0.001) {
+      const q = judge(left), v = needleAt(left);
+      if (v >= ZONE[0] && v <= ZONE[1]) expect(q).toBeGreaterThan(0);
+      if (left > LEAD + WIN + EARLY + 1e-6 || left < LEAD - WIN - LATE - 1e-6) expect(q).toBe(-1);
+      if (q > 0) expect(q).toBeLessThanOrEqual(1);
+    }
+    expect(judge(LEAD + 0.05)).toBeGreaterThan(judge(LEAD + 0.1));
+    // 让出来的那一点也在碰上之前：脚总来得及碰着
+    expect(LEAD - WIN - LATE).toBeGreaterThan(0.03);
+  });
+  it('表：针从头匀着走到头就是碰上，「正好」那一段在表上、不贴着两头', () => {
+    expect(needleAt(SPAN)).toBe(0); expect(needleAt(5)).toBe(0); expect(needleAt(0)).toBe(1); expect(needleAt(-1)).toBe(1);
+    for (let left = SPAN - 0.02; left > 0.02; left -= 0.02) expect(needleAt(left - 0.02) - needleAt(left)).toBeCloseTo(0.02 / SPAN, 9);
+    expect(ZONE[0]).toBeGreaterThan(0.4); expect(ZONE[1]).toBeLessThan(0.95);
+    expect(ZONE[1] - ZONE[0]).toBeCloseTo((2 * WIN) / SPAN, 9);
+  });
+  it('不论踢了多少脚，飞给自己的鞠都飞得够久：针退回头上、再从头走起；连踢越久，传得越低、越快', () => {
+    let last = 9;
+    for (const n of [0, 5, 10, 20, 30, 40, 100]) {
+      const times: number[] = [];
+      for (const r of [0, 0.5, 1]) {
+        const pass = kick([9.6 + REACH, TOUCH_Y, 51], [14.4 - REACH, TOUCH_Y, 51.1], passApex(n, r)), jug = kick([10.2, TOUCH_Y, 51], [10.25, TOUCH_Y, 51.1], jugApex(r));
+        for (const f of [pass, jug]) expect(hitTime(f, TOUCH_Y)).toBeGreaterThan(SPAN + BACK);
+        times.push(hitTime(pass, TOUCH_Y));
+      }
+      expect(times[1]).toBeLessThanOrEqual(last);
+      last = times[1];
+    }
+    expect(last).toBeLessThan(1.4);
+    expect(passApex(100, 0.5)).toBe(passApex(40, 0.5));
   });
   it('落地弹几下、滚一滚，会停', () => {
     const r = bounce([10, R, 50], [2, -5, 0], 0, 0.1);
