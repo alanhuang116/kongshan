@@ -42,6 +42,8 @@ export class Remote {
   shown = false;
   /** 离镜头、离自己多远（米）；在不在画面里 */
   camDist = 1e9; dist = 1e9; inView = false;
+  /** 正与你一起踢鞠：每一帧都重摆、最先摆（脚碰上鞠的那一帧不能漏；acts/cuju.ts 设） */
+  every = false;
   /** 头上浮着的一句话（phrases 的序号，到什么时候） */
   line: Line | null = null;
   /** 作揖：还剩几秒；正躬着（收尾时把手放回去）；换姿态的过渡还剩几秒 */
@@ -130,10 +132,10 @@ export class Remote {
     this.acc += dt;
     const still = this.speed < 0.05 && moved < 0.002 && this.bowT <= 0 && this.poseT <= 0;
     const d = this.camDist;
-    const stride = this.bowT > 0 || this.poseT > 0 ? 1 : still ? (d < 25 ? 2 : 6) : d < 8 ? 1 : d < 25 ? 2 : d < 60 ? 3 : d < 120 ? 4 : 6;
+    const stride = this.every || this.bowT > 0 || this.poseT > 0 ? 1 : still ? (d < 25 ? 2 : 6) : d < 8 ? 1 : d < 25 ? 2 : d < 60 ? 3 : d < 120 ? 4 : 6;
     if (this.poseT > 0) this.poseT -= dt;
     this.want = snap || (this.inView && (this.owed || (frame + this.idx) % stride === 0));
-    this.urge = snap || this.bowT > 0 ? -1 : this.owed ? d * 0.5 : d;
+    this.urge = snap || this.every || this.bowT > 0 ? -1 : this.owed ? d * 0.5 : d;
     this.snapNext = snap; this.movedNext = moved;
   }
 

@@ -10,6 +10,8 @@
  *   添草 —— 牛在棚里的时候（夜里、清早、冬天、雨天）：从棚口的草捆上抱一抱草，添进食槽，牛低头嚼起来。
  *   抱鸡 —— 有一只鸡走散了（托事里会说起）：走近了蹲下抱起来，抱着它送回乙家门前放下。
  * 做完一件，k.log({ kind: 'beast', text }) 记进起居注。
+ * 做成了、没有别的可做了（狗挠够了、猫扑够了、鸭子都进了栏……）：让人看一会儿、读完那句话，就自己起身，与点「罢」一样（见 closing）。
+ * 喂鱼没有做完的时候，一直喂到自己起身；观蚁末了有一段书要读，也等人自己收。
  */
 import * as THREE from 'three';
 import type { Anlewo } from '../Anlewo';
@@ -56,6 +58,37 @@ function room(n: number) {
     idle(px: number, pz: number) { if (till && (performance.now() > till || Math.hypot(px - lx, pz - lz) > 0.7)) off(); },
   };
 }
+/**
+ * 做成了：过一会儿自己起身（与点「罢」一样，记的、镜头回去的都一样）。至少 min 秒，话长就多等一会儿，够读完。
+ * 每帧 step（起身了返回真，这一帧别再往下做）；人自己先点了「罢」，exit 里 stop 一下就不再管。
+ */
+function closing(k: Anlewo, id: string) {
+  let t = -1;
+  return {
+    start(text: string, min = 4.5) { t = Math.max(min, 2.4 + text.length * 0.13); },
+    stop() { t = -1; },
+    step(dt: number) { if (t < 0) return false; t -= dt; if (t > 0) return false; t = -1; if (k.act?.id === id) { letGo(); k.exitAct(); } return true; },
+  };
+}
+/**
+ * 自己起身的那一刻手还按着（一直按着「挠」）：右下那方做事的印正好在手指底下露出来，抬手那一下会被当成点了它，接着就做起别的来。
+ * 所以按着的手抬起来时那一下不算数；又按了新的一下（或过了几秒）就不再管。
+ */
+const held = new Set<number>();
+if (typeof window !== 'undefined') {
+  window.addEventListener('pointerdown', (e) => { held.add(e.pointerId); }, true);
+  for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, (e) => { held.delete(e.pointerId); }, true);
+}
+function letGo() {
+  if (!held.size || typeof window === 'undefined') return;
+  const eat = (e: Event) => { e.preventDefault(); e.stopImmediatePropagation(); };
+  const off = () => { window.removeEventListener('click', eat, true); window.removeEventListener('pointerup', up, true); window.removeEventListener('pointercancel', up, true); window.removeEventListener('pointerdown', off, true); };
+  const up = () => { window.setTimeout(off, 350); };
+  window.addEventListener('click', eat, true);
+  window.addEventListener('pointerup', up, true); window.addEventListener('pointercancel', up, true);
+  window.addEventListener('pointerdown', off, true);
+  window.setTimeout(off, 8000);
+}
 /** 行者蹲着做事时，村里人离他留多远（圆的半径；人自己的身宽另算） */
 const CROUCH_R = 0.5;
 /** (x, z) 离村里人有多远：此刻站的地方、这件事里去站过和正要去站的几处，取最近的 */
@@ -82,9 +115,9 @@ function feedHens(k: Anlewo, F: Fauna): Act | null {
   if (!at) return null;
   const { state, set } = base(k);
   let feed: string | null = null, n = 0, t = -1, aim = new THREE.Vector3(), holding = false, holdT = 0;
-  const TOTAL = 4;
-  const ask = () => set({ title: '喂鸡', hint: '抓一把，往地上撒', text: '瓦盆里有糠。行囊里若有小米、麦粒，也可以抓一把。', items: [{ id: 'millet', n: k.bag.count('millet') }, { id: 'wheat', n: k.bag.count('wheat') }], choices: [{ id: 'bran', label: '抓一把糠', main: true }, { id: 'done', label: '罢' }] });
-  const ready = () => set({ title: '喂鸡', count: n, total: TOTAL, hint: n === 0 ? '点地面撒在那里，或按住「撒」' : '再撒一把', hold: { id: 'throw', label: '撒', v: 0 }, choices: [{ id: 'done', label: '罢' }] });
+  const TOTAL = 4, end = closing(k, 'hens');
+  const ask = () => set({ title: '喂鸡', hint: '抓一把，往地上撒', text: '瓦盆里有糠。行囊里若有小米、麦粒，也可抓一把。', items: [{ id: 'millet', n: k.bag.count('millet') }, { id: 'wheat', n: k.bag.count('wheat') }], choices: [{ id: 'bran', label: '抓一把糠', main: true }, { id: 'done', label: '罢' }] });
+  const ready = () => set({ title: '喂鸡', count: n, total: TOTAL, hint: n === 0 ? '点哪里撒哪里，或按住「撒」' : '再撒一把', hold: { id: 'throw', label: '撒', v: 0 }, choices: [{ id: 'done', label: '罢' }] });
   const throwAt = (x: number, z: number) => {
     if (t >= 0 || n >= TOTAL) return;
     aim.set(x, ground(x, z), z); t = 0;
@@ -98,8 +131,9 @@ function feedHens(k: Anlewo, F: Fauna): Act | null {
       k.nav.setPose(shot(V(at[0] - 1.4, YARD_Y + 0.3, at[1]), 2.4, 4.2, 2.2, 0.1, 44, { yaw: 24, up: 10, down: 10 }), 1.5);
       ask();
     },
-    exit() { k.player.av.reach('R', null); k.player.av.reach('L', null); k.player.av.bow = 0; k.player.faceTo = null; if (n > 0) k.log({ kind: 'beast', text: '喂鸡' }); },
+    exit() { end.stop(); k.player.av.reach('R', null); k.player.av.reach('L', null); k.player.av.bow = 0; k.player.faceTo = null; if (n > 0) k.log({ kind: 'beast', text: '喂鸡' }); },
     update(dt) {
+      if (end.step(dt)) return;
       const av = k.player.av, p = k.player.pos;
       if (holding && feed && t < 0) { holdT += dt; if (holdT > 0.45) { holdT = 0; const a = k.player.yaw + (Math.random() - 0.5) * 0.9, d = 1.4 + Math.random() * 1.2; throwAt(p.x + Math.sin(a) * d, p.z + Math.cos(a) * d); } }
       if (t < 0) return;
@@ -109,7 +143,11 @@ function feedHens(k: Anlewo, F: Fauna): Act | null {
       if (t < 0.45) { av.reach('R', _v.copy(chest).add(_w.set(Math.sin(k.player.yaw) * 0.18, -0.12, Math.cos(k.player.yaw) * 0.18)), { rate: 10 }); av.bow = 0.15; }
       else if (t < 0.85) { av.reach('R', _v.copy(chest).lerp(aim, 0.28).setY(chest.y + 0.05), { rate: 14 }); av.bow = 0.05; if (t - dt < 0.6) { H.scatter(aim.x, aim.z, feed === 'bran' ? 10 : 14); snd(k, 'grain', aim.x, aim.z, 0.5); } }
       else { av.reach('R', null); av.bow = 0; t = -1; n++;
-        if (n >= TOTAL) set({ title: '喂鸡', count: n, total: TOTAL, text: feed === 'bran' ? '三只母鸡头一点一点地啄，糠末子沾在嘴边上。' : feed === 'wheat' ? '麦粒撒了一地，鸡咯咯地争，谁也不让谁。' : '小米撒在地上黄黄的一片，鸡咯咯地争，谁也不让谁。', choices: [{ id: 'done', label: feed === 'bran' ? '拍拍手上的糠' : '拍拍手' }], done: true });
+        if (n >= TOTAL) {
+          const text = feed === 'bran' ? '三只母鸡低头争啄，嘴边沾满糠末。' : feed === 'wheat' ? '麦粒撒了一地，鸡咯咯争食，互不相让。' : '小米撒得满地金黄，鸡抢作一团。';
+          set({ title: '喂鸡', count: n, total: TOTAL, text, choices: [{ id: 'done', label: feed === 'bran' ? '拍拍手上的糠' : '拍拍手' }], done: true });
+          end.start(text, 6);
+        }
         else ready();
       }
       av.reach('L', _v.copy(chest).add(_w.set(Math.sin(k.player.yaw) * 0.22 - Math.cos(k.player.yaw) * 0.05, -0.18, Math.cos(k.player.yaw) * 0.22 + Math.sin(k.player.yaw) * 0.05)), { rate: 8 });
@@ -139,9 +177,10 @@ function eggs(k: Anlewo, F: Fauna): Act | null {
   if (!at) return null;
   const { state, set } = base(k);
   let reach = -1, rt = 0, got = 0;
+  const end = closing(k, 'eggs');
   const tags = () => { const out: St[] = []; for (let i = 0; i < Math.min(3, H.eggs); i++) { const p = H.eggPos(i, _v); out.push({ id: 'e' + i, text: '蛋', x: p.x, y: p.y + 0.06, z: p.z, kind: 'hot' }); } return out; };
-  const show = () => H.eggs > 0 ? set({ title: '捡蛋', count: got, hint: '点一个蛋，伸手摸出来', tags: tags(), choices: [{ id: 'done', label: '罢' }] })
-    : set({ title: '捡蛋', count: got, text: got ? `摸出来${got === 1 ? '一' : got === 2 ? '两' : '三'}个，还温着。` : '窝里空空的，只有几根草。', choices: [{ id: 'done', label: '起身' }], done: got > 0 });
+  const show = () => H.eggs > 0 ? set({ title: '捡蛋', count: got, hint: '点一枚蛋，伸手去摸', tags: tags(), choices: [{ id: 'done', label: '罢' }] })
+    : set({ title: '捡蛋', count: got, text: got ? `摸出${got === 1 ? '一' : got === 2 ? '两' : '三'}个，尚带余温。` : '窝里空着，只剩几根草。', choices: [{ id: 'done', label: '起身' }], done: got > 0 });
   return {
     id: 'eggs', name: '捡蛋', anchor: V(C.nest.x, C.nest.y + 0.55, C.nest.z), spot: { x: at[0], z: at[1], yaw: C.yaw + Math.PI }, radius: 2.0, state, noZoom: true,
     on: () => H.eggs > 0,
@@ -151,14 +190,15 @@ function eggs(k: Anlewo, F: Fauna): Act | null {
       k.nav.setPose({ pos: V(at[0] + fx * 1.25 - fz * 0.5, C.nest.y + 0.95, at[1] + fz * 1.25 + fx * 0.5), look: V(C.nest.x, C.nest.y + 0.05, C.nest.z), fov: 40, yaw: 16, up: 8, down: 8 }, 1.4);
       show();
     },
-    exit() { const av = k.player.av; av.reach('R', null); av.lookAt(null); if (got) k.log({ kind: 'beast', text: `捡蛋 ${got} 个` }); },
+    exit() { end.stop(); const av = k.player.av; av.reach('R', null); av.lookAt(null); if (got) k.log({ kind: 'beast', text: `捡蛋 ${got} 个` }); },
     update(dt) {
+      if (end.step(dt)) return;
       if (reach < 0) return;
       rt += dt;
       const av = k.player.av, p = H.eggPos(reach, _v);
       av.reach('R', rt < 0.9 ? p.clone().add(_w.set(0, 0.02, 0)) : jpos(av.joints.chest, _c).add(_w.set(0, -0.15, 0)), { rate: 7 });
       if (rt > 0.9 && rt - dt <= 0.9) { H.takeEgg(); got++; k.bag.add('egg', 1); k.sfxAt('swish', { x: p.x, z: p.z, vel: 0.2 }); saveEggs(k, F); }
-      if (rt > 1.5) { reach = -1; av.reach('R', null); show(); }
+      if (rt > 1.5) { reach = -1; av.reach('R', null); show(); if (H.eggs <= 0) end.start(String(state.text ?? '')); }
     },
     cmd(c, arg) {
       if (c === 'done') { k.exitAct(); return; }
@@ -176,7 +216,7 @@ function feedFish(k: Anlewo, F: Fauna): Act | null {
   const { state, set } = base(k);
   let n = 0, t = -1;
   const aim = new THREE.Vector3();
-  const hint = () => set({ title: '喂鱼', count: n, hint: n ? '鱼聚过来了，嘴一张一合' : '点水面，撒一点饭粒', choices: [{ id: 'toss', label: '撒一点', main: true }, { id: 'done', label: '罢' }] });
+  const hint = () => set({ title: '喂鱼', count: n, hint: n ? '鱼聚拢来，嘴一张一合' : '点水面，撒些饭粒', choices: [{ id: 'toss', label: '撒一点', main: true }, { id: 'done', label: '罢' }] });
   const toss = (x: number, z: number) => { if (t >= 0) return; aim.set(x, P.y, z); t = 0; };
   return {
     id: 'fishFeed', name: '喂鱼', anchor: V(at[0], P.y + 0.9, at[1] - 0.8), spot: { x: at[0], z: at[1], yaw: Math.PI }, radius: 2.2, state, noZoom: true,
@@ -216,7 +256,15 @@ function petDog(k: Anlewo, F: Fauna): Act {
   const D = F.dog;
   const { state, set } = base(k);
   const spot = { x: D.pos.x, z: D.pos.z + 1, yaw: Math.PI }, anchor = new THREE.Vector3(), seat = { x: 0, z: 0 }, keep = room(3);
-  let happy = 0, holding = false, belly = false, scratched = 0, turn = 0;
+  let happy = 0, holding = false, belly = false, scratched = 0, turn = 0, over = -1, idle = 0;
+  const end = closing(k, 'dog');
+  /** 挠够了（或翻着肚皮等了半天没人挠）：让人看它躺一会儿，它一翻身起来，人也就起身 */
+  const enough = (text: string) => {
+    over = 0; holding = false;
+    k.player.av.reach('R', null);
+    set({ title: '摸狗', text, meter: { v: happy, label: '欢喜' }, choices: [{ id: 'done', label: '起身' }], done: true });
+    end.start(text, 6);
+  };
   const show = () => set({ title: '摸狗', hint: belly ? '它躺倒了，翻出肚皮' : holding ? '它眯着眼，往你手上拱' : '按住「摸」，摸它的头', meter: { v: happy, label: '欢喜' }, hold: { id: 'pat', label: belly ? '挠' : '摸', v: happy }, choices: [{ id: 'done', label: '罢' }] });
   /** 行者蹲在狗的 a 那一边一米处行不行：站得住，村里人不在那里、也不要去那里站 */
   const room1 = (a: number) => { const x = D.pos.x + Math.sin(a), z = D.pos.z + Math.cos(a); return folkGap(x, z) > CROUCH_R + 0.4 && standable(x, z) != null; };
@@ -265,7 +313,7 @@ function petDog(k: Anlewo, F: Fauna): Act {
       return D.awake && k.atmos.night < 0.6 && k.atmos.w.rain < 0.5;
     },
     enter() {
-      happy = 0; holding = false; belly = false; scratched = 0;
+      happy = 0; holding = false; belly = false; scratched = 0; over = -1; idle = 0;
       // 远远点了它走过来的，常是狗迎上来又跟在身后，人到了还得掉过身来——没转完就开始了（Anlewo 等转身最多一两秒），
       // 所以按他转完以后面朝的那一边算（faceTo）：狗绕到那一边坐下，镜头也按那一边摆
       const av = k.player.av, p = k.player.pos, y0 = k.player.faceTo ?? k.player.yaw;
@@ -288,10 +336,20 @@ function petDog(k: Anlewo, F: Fauna): Act {
       snd(k, 'dogWhine', D.pos.x, D.pos.z, 0.4);
       show();
     },
-    exit() { D.pet(null); keep.leave(spot.x, spot.z); const av = k.player.av; av.reach('R', null); av.reach('L', null); av.bow = 0; if (happy > 0.3) k.log({ kind: 'beast', text: belly ? '摸狗，它翻了肚皮' : '摸狗' }); },
+    exit() { end.stop(); D.pet(null); keep.leave(spot.x, spot.z); const av = k.player.av; av.reach('R', null); av.reach('L', null); av.bow = 0; if (happy > 0.3) k.log({ kind: 'beast', text: belly ? '摸狗，它翻了肚皮' : '摸狗' }); },
     update(dt) {
+      if (end.step(dt)) return;
       const av = k.player.av, p = D.pos;
       clearRoom();
+      if (over >= 0) {
+        // 收着：先看它四脚朝天躺一会儿，再翻身坐起来
+        over += dt;
+        if (over > 3 && over - dt <= 3) D.pet('come');
+        av.bow = Math.max(0, av.bow - dt);
+        return;
+      }
+      // 翻着肚皮没人挠：等一阵，它自己起来
+      if (belly && !holding) { idle += dt; if (idle > 14) { enough('它翻着肚皮等了半晌，不见人挠，翻身起来，抖了抖毛。'); return; } } else idle = 0;
       if (holding) {
         happy = Math.min(1, happy + dt * (belly ? 0.12 : 0.16));
         // 手：在头上、背上一下一下地捋；翻了肚皮就挠肚皮
@@ -300,14 +358,15 @@ function petDog(k: Anlewo, F: Fauna): Act {
         av.reach('R', target, { rate: 9 }); av.bow = 0.25;
         if (!belly && happy > 0.6) { D.pet('lean'); }
         if (!belly && happy >= 0.98) { belly = true; happy = 0.5; D.pet('belly'); snd(k, 'dogWhine', p.x, p.z, 0.5); show(); }
-        if (belly) { scratched += dt; if (scratched > 4) { holding = false; set({ title: '摸狗', text: '它四脚朝天，尾巴在土里扫来扫去。挠够了，一翻身起来，抖一抖毛。', meter: { v: 1, label: '欢喜' }, choices: [{ id: 'done', label: '起身' }], done: true }); D.pet('come'); av.reach('R', null); } }
+        if (belly) { scratched += dt; if (scratched > 4) { happy = 1; enough('它四脚朝天，尾巴扫得尘土乱飞。挠够了，翻身起来，抖了抖毛。'); return; } }
         if (Math.floor(happy * 10) !== Math.floor((happy - dt * 0.16) * 10)) k.emitAct();
         (state.meter as { v: number }).v = happy; if (state.hold) (state.hold as { v: number }).v = happy;
       } else { av.reach('R', null); av.bow = Math.max(0, av.bow - dt); }
     },
     cmd(c, arg) {
       if (c === 'done') { k.exitAct(); return; }
-      if (c === 'pat') { holding = arg === 'down'; if (holding && !belly) D.pet('lean'); else if (!belly && !holding) D.pet('come'); show(); }
+      // （收着的时候不认了：「挠」那枚键收起来时界面会补发一声松开，先前这一声把收尾的那一屏又盖了回去，就一直收不了）
+      if (c === 'pat' && over < 0) { holding = arg === 'down'; if (holding && !belly) D.pet('lean'); else if (!belly && !holding) D.pet('come'); show(); }
     },
   } as Act & { on(): boolean };
 }
@@ -323,7 +382,8 @@ function teaseCat(k: Anlewo, F: Fauna): Act | null {
   grass.visible = false; k.world.scene.add(grass);
   const tip = new THREE.Vector3();
   let waving = false, t = 0, n0 = 0, still = 0;
-  const show = () => set({ title: '逗猫', count: Cc.pounced - n0, hint: waving ? '草一停，它就扑' : '按住「晃」，晃那根狗尾草', hold: { id: 'wave', label: '晃', v: Math.min(1, (Cc.pounced - n0) / 3) }, choices: [{ id: 'done', label: '罢' }] });
+  const end = closing(k, 'cat');
+  const show = () => set({ title: '逗猫', count: Cc.pounced - n0, hint: waving ? '草一停，它便扑' : '按住「晃」，晃动狗尾草', hold: { id: 'wave', label: '晃', v: Math.min(1, (Cc.pounced - n0) / 3) }, choices: [{ id: 'done', label: '罢' }] });
   return {
     id: 'cat', name: '逗猫', anchor: V(B.x, YARD_Y + 0.9, B.z), spot: { x: at[0], z: at[1], yaw: Math.PI / 2 }, radius: 2.2, state, noZoom: true,
     on: () => Cc.onBench,
@@ -334,8 +394,9 @@ function teaseCat(k: Anlewo, F: Fauna): Act | null {
       k.nav.setPose({ pos: V(at[0] - 0.4, YARD_Y + 1.15, at[1] + 2.2), look: V(at[0] + 0.9, YARD_Y + 0.15, at[1]), fov: 44, yaw: 22, up: 8, down: 8 }, 1.4);
       show();
     },
-    exit() { Cc.lure(null); grass.removeFromParent(); grass.visible = false; k.world.scene.add(grass); k.player.av.reach('R', null); if (Cc.pounced > n0) k.log({ kind: 'beast', text: '逗猫' }); },
+    exit() { end.stop(); Cc.lure(null); grass.removeFromParent(); grass.visible = false; k.world.scene.add(grass); k.player.av.reach('R', null); if (Cc.pounced > n0) k.log({ kind: 'beast', text: '逗猫' }); },
     update(dt) {
+      if (end.step(dt)) return;
       t += dt;
       const av = k.player.av, p = k.player.pos, y = k.player.yaw, fx = Math.sin(y), fz = Math.cos(y), rx = -Math.cos(y), rz = Math.sin(y);
       // 手：晃的时候草梢在身前地上左右跳；不晃就停在那里
@@ -344,12 +405,12 @@ function teaseCat(k: Anlewo, F: Fauna): Act | null {
       av.reach('R', _v.set(p.x + fx * 0.42 + rx * (0.12 + sway * 0.5), p.y + 0.42 + hop * 0.6, p.z + fz * 0.42 + rz * (0.12 + sway * 0.5)), { rate: 12, dir: _w.set(fx, -0.55, fz).normalize() });
       grass.updateWorldMatrix(true, false); tip.set(0, 0.36, 0).applyMatrix4(grass.matrixWorld);
       Cc.lure(tip, waving);
-      if (Cc.pounced - n0 >= 3 && state.done !== true) { set({ title: '逗猫', count: 3, text: '扑了三回，猫忽然没了兴致，坐下来舔起爪子，好像刚才扑草的不是它。', choices: [{ id: 'done', label: '起身' }], done: true }); }
+      if (Cc.pounced - n0 >= 3 && state.done !== true) { const text = '扑过三回，猫忽然没了兴致，坐下舔起爪子，只当没这回事。'; waving = false; set({ title: '逗猫', count: 3, text, choices: [{ id: 'done', label: '起身' }], done: true }); end.start(text, 6); }
       else if (state.done !== true && Math.floor(t * 2) !== Math.floor((t - dt) * 2)) show();
     },
     cmd(c, arg) {
       if (c === 'done') { k.exitAct(); return; }
-      if (c === 'wave') { waving = arg === 'down'; show(); }
+      if (c === 'wave' && state.done !== true) { waving = arg === 'down'; show(); }
     },
   } as Act & { on(): boolean };
 }
@@ -360,17 +421,18 @@ function herdDucks(k: Anlewo, F: Fauna): Act | null {
   if (!at) return null;
   const { state, set } = base(k);
   let doneOnce = false;
+  const end = closing(k, 'ducks');
   const show = () => {
     const n = Dk.inPen, T = Dk.total;
-    if (n >= T) { if (!doneOnce) { doneOnce = true; k.log({ kind: 'beast', text: '赶鸭进栏' }); } set({ title: '赶鸭', count: n, total: T, text: '五只都进了栏，挤在一处「嘎嘎」两声，就不响了。日之夕矣。', choices: [{ id: 'done', label: '罢' }], done: true }); return; }
-    set({ title: '赶鸭', count: n, total: T, hint: '绕到它们身后，慢慢往栏口赶；别跑，一跑就扑通扑通跳回水里', choices: [{ id: 'done', label: '罢' }] });
+    if (n >= T) { if (!doneOnce) { doneOnce = true; k.log({ kind: 'beast', text: '赶鸭进栏' }); end.start('', 7); } set({ title: '赶鸭', count: n, total: T, text: '五只都进了栏，挤作一处，嘎嘎两声便不响了。日之夕矣。', choices: [{ id: 'done', label: '罢' }], done: true }); return; }
+    set({ title: '赶鸭', count: n, total: T, hint: '绕到鸭后，缓步赶向栏口；一跑，便跳回水里', choices: [{ id: 'done', label: '罢' }] });
   };
   return {
     id: 'ducks', name: '赶鸭', anchor: V(at[0] + 2.5, ground(at[0], at[1]) + 1.0, at[1]), spot: { x: at[0], z: at[1], yaw: Math.PI / 2 }, radius: 3.5, state, free: true,
     on: () => Dk.onBank > 0 && Dk.inPen < Dk.total,
     enter() { doneOnce = false; Dk.herd(true); k.player.av.setHands('sleeve'); show(); },
-    exit() { Dk.herd(false); },
-    update() { const n = Dk.inPen; if (n !== state.count) show(); },
+    exit() { end.stop(); Dk.herd(false); },
+    update(dt) { if (end.step(dt)) return; const n = Dk.inPen; if (n !== state.count) show(); },
     cmd(c) { if (c === 'done') k.exitAct(); },
   } as Act & { on(): boolean };
 }
@@ -406,7 +468,7 @@ function ants(k: Anlewo): Act | null {
       const mid = new THREE.Vector3().lerpVectors(A, Bp, 0.5);
       k.nav.setPose({ pos: V(mid.x - 0.25, gy + 0.38, mid.z + 0.55), look: V(mid.x + 0.05, gy, mid.z - 0.05), fov: 36, yaw: 18, up: 8, down: 6 }, 1.6);
       k.world.fpsCap = 30;
-      set({ title: '观蚁', hint: '蚂蚁成行地搬家', progress: 0, quiet: true });
+      set({ title: '观蚁', hint: '蚂蚁成行，正搬家', progress: 0, quiet: true });
     },
     exit() { P.mesh.visible = false; k.player.av.bow = 0; k.world.fpsCap = 0; },
     update(dt) {
@@ -421,7 +483,7 @@ function ants(k: Anlewo): Act | null {
       }
       P.commit();
       state.progress = Math.min(1, t / 16);
-      if (!done && t > 16) { done = true; k.log({ kind: 'beast', text: '看蚂蚁搬家' }); set({ title: '观蚁', text: '一只跟着一只，叼着白白的卵，从墙根的旧穴搬到高处去。怕是要下雨了。', lines: [yi.slice(1, 5), yi.slice(6, 10)], source: '《焦氏易林·震之蹇》（《东观汉记》引；《太平御览》卷九百四十七引作「蚁封户穴」）', choices: [{ id: 'done', label: '起身' }] }); }
+      if (!done && t > 16) { done = true; k.log({ kind: 'beast', text: '看蚂蚁搬家' }); set({ title: '观蚁', text: '一只跟着一只，衔着白卵，从墙根旧穴往高处搬。怕是要下雨了。', lines: [yi.slice(1, 5), yi.slice(6, 10)], source: '《焦氏易林·震之蹇》（《东观汉记》引；《太平御览》卷九百四十七引作「蚁封户穴」）', choices: [{ id: 'done', label: '起身' }] }); }
       else if (!done && Math.floor(t * 2) !== Math.floor((t - dt) * 2)) k.emitAct();
     },
     input: { tap: () => { if (!done && t > 3) t = 16; return true; } },
@@ -433,7 +495,7 @@ function ants(k: Anlewo): Act | null {
 function oxHay(k: Anlewo, F: Fauna): Act | null {
   const O = SITE.more.oxShed, c = Math.cos(O.yaw), s = Math.sin(O.yaw);
   const W = (lx: number, lz: number): [number, number] => [O.x + lx * c + lz * s, O.z - lx * s + lz * c];
-  const front = W(0.2, 2.15), at = standNear(front[0], front[1]);
+  const by = W(1.4, 2.4), at = standNear(by[0], by[1]);
   if (!at) return null;
   const { state, set } = base(k);
   const ox = F.ox, trough = W(-0.5, -0.72), shedYaw = O.yaw + Math.PI;
@@ -444,7 +506,8 @@ function oxHay(k: Anlewo, F: Fauna): Act | null {
   const bp = W(1.75, 1.75); bale.position.set(bp[0], ground(bp[0], bp[1]) + 0.12, bp[1]); bale.rotation.y = O.yaw;
   pile.position.set(trough[0], ground(trough[0], trough[1]) + 0.55, trough[1]); pile.rotation.y = O.yaw;
   k.world.scene.add(arm, pile, bale);
-  let step = 0, t = 0, eatT = 0, fedAt = -1e9;
+  let step = 0, t = 0, eatT = 0, fedAt = -1e9, fly = -1;
+  const end = closing(k, 'oxHay'), from = new THREE.Vector3();
   // 他站的地方就在棚口（清早王伯来牵牛、傍晚送牛回棚都站这里）：添草的时候村里人让开，王伯在一旁等他添完再牵
   const keep = room(1);
   const inShed = () => {
@@ -454,18 +517,22 @@ function oxHay(k: Anlewo, F: Fauna): Act | null {
     return here;
   };
   return {
-    id: 'oxHay', name: '添草', anchor: V(front[0], ground(front[0], front[1]) + 1.3, front[1]), spot: { x: at[0], z: at[1], yaw: shedYaw }, radius: 2.2, state, noZoom: true,
+    id: 'oxHay', name: '添草', anchor: V(bp[0], ground(bp[0], bp[1]) + 0.75, bp[1]), spot: { x: at[0], z: at[1], yaw: shedYaw }, radius: 2.2, state, noZoom: true,
     on: () => { keep.idle(k.player.pos.x, k.player.pos.z); return inShed(); },
     enter() {
-      step = 0; t = 0;
+      step = 0; t = 0; fly = -1;
       k.player.av.setHands('free');
-      k.nav.setPose({ pos: V(front[0] + Math.sin(O.yaw + 0.5) * 3.0, ground(front[0], front[1]) + 1.7, front[1] + Math.cos(O.yaw + 0.5) * 3.0), look: V(trough[0], ground(trough[0], trough[1]) + 0.6, trough[1]), fov: 46, yaw: 22, up: 10, down: 8 }, 1.5);
-      set({ title: '添草', steps: ['抱草', '添进槽', '看它吃'], step: 0, hint: '棚口有一捆草', choices: [{ id: 'grab', label: '抱一抱草', main: true }, { id: 'done', label: '罢' }] });
+      // 机位在棚的西边：看得见牛的侧影、它埋进槽里的头，人和草捆在右边（棚口南边隔着邻家的屋檐，从那里看过去多半幅都是檐底）
+      // （竖着的屏窄：退远一些、看得偏右一些，牛与人都在画里）
+      const tall = k.world.camera.aspect < 1, cam = tall ? W(-5.6, 2.9) : W(-4.3, 1.1), aim = tall ? W(0.5, 1.05) : W(0.25, 0.35);
+      k.nav.setPose({ pos: V(cam[0], ground(cam[0], cam[1]) + 1.5, cam[1]), look: V(aim[0], ground(aim[0], aim[1]) + 0.78, aim[1]), fov: 48, yaw: 22, up: 10, down: 8 }, 1.5);
+      set({ title: '添草', steps: ['抱草', '添进槽', '看它吃'], step: 0, hint: '棚口有一捆草', choices: [{ id: 'grab', label: '抱些草来', main: true }, { id: 'done', label: '罢' }] });
       ox.eat = 0;
       keep.set(0, k.player.pos.x, k.player.pos.z, CROUCH_R);
     },
-    exit() { keep.leave(at[0], at[1]); arm.removeFromParent(); k.world.scene.add(arm); arm.visible = false; const av = k.player.av; av.reach('R', null); av.reach('L', null); av.bow = 0; av.setPose('stand'); if (step >= 2) k.log({ kind: 'beast', text: '给牛添草' }); },
+    exit() { end.stop(); fly = -1; keep.leave(at[0], at[1]); arm.removeFromParent(); k.world.scene.add(arm); arm.visible = false; const av = k.player.av; av.reach('R', null); av.reach('L', null); av.bow = 0; av.setPose('stand'); if (step >= 2) k.log({ kind: 'beast', text: '给牛添草' }); },
     update(dt) {
+      if (end.step(dt)) return;
       const av = k.player.av;
       t += dt;
       keep.set(0, k.player.pos.x, k.player.pos.z, CROUCH_R);
@@ -477,9 +544,16 @@ function oxHay(k: Anlewo, F: Fauna): Act | null {
       } else if (step === 2) {
         // 往前一送，撒进槽里；牛低下头嚼
         if (t < 0.9) { av.bow = 0.35 * Math.sin(Math.PI * t / 0.9); }
-        if (t > 0.5 && arm.visible) { arm.removeFromParent(); k.world.scene.add(arm); arm.visible = false; pile.visible = true; fedAt = performance.now(); av.reach('R', null); av.reach('L', null); k.sfxAt('swish', { x: trough[0], z: trough[1], vel: 0.35 }); ox.eat = 1; eatT = 0; }
+        // 出手：一抱草在空中划一道弧落进槽里
+        if (t > 0.5 && t - dt <= 0.5) { arm.getWorldPosition(from); arm.removeFromParent(); k.world.scene.add(arm); arm.position.copy(from); arm.rotation.set(0, k.player.yaw, 0); fly = 0; av.reach('R', null); av.reach('L', null); k.sfxAt('swish', { x: trough[0], z: trough[1], vel: 0.35 }); }
+        if (fly >= 0) {
+          fly += dt;
+          const u = Math.min(1, fly / 0.7);
+          arm.position.lerpVectors(from, pile.position, u); arm.position.y += 0.75 * Math.sin(Math.PI * u); arm.rotation.x = 2.2 * u;
+          if (u >= 1) { fly = -1; arm.visible = false; arm.rotation.set(0, 0, 0); pile.visible = true; fedAt = performance.now(); ox.eat = 1; eatT = 0; }
+        }
         if (ox.eat > 0) { eatT += dt; if (Math.floor(eatT / 1.6) !== Math.floor((eatT - dt) / 1.6)) snd(k, 'munch', trough[0], trough[1], 0.45); if (eatT > 1.2 && eatT - dt <= 1.2) k.sfxAt('ox', { x: ox.x, z: ox.z, vel: 0.3 }); }
-        if (t > 3 && state.step !== 2) set({ title: '添草', steps: ['抱草', '添进槽', '看它吃'], step: 2, text: '牛把头埋进槽里，一嘴一嘴地卷着草，嚼得咯吱咯吱的，鼻子里喷出白气。', choices: [{ id: 'done', label: '罢' }], done: true });
+        if (t > 3.6 && state.step !== 2) { const text = '牛埋头槽里，舌头一卷便是一口草，嚼得咯吱响，鼻孔里喷出白气。'; set({ title: '添草', steps: ['抱草', '添进槽', '看它吃'], step: 2, text, choices: [{ id: 'done', label: '罢' }], done: true }); end.start(text, 8); }
       }
     },
     cmd(cn) {
@@ -496,9 +570,10 @@ function catchHen(k: Anlewo, F: Fauna): Act {
   const { state, set } = base(k);
   const hand = new THREE.Object3D(), keep = room(1);
   let phase: 'catch' | 'carry' | 'put' | 'over' = 'catch', t = 0;
+  const end = closing(k, 'henCatch');
   const show = () => {
     const home = H.lost.home, near = Math.hypot(k.player.pos.x - home.x, k.player.pos.z - home.z) < 6;
-    set({ title: '抱鸡', hint: near ? '到了乙家门前，放下吧' : '抱着它，送回乙家门前', choices: [{ id: 'put', label: '放下', main: near, sub: near ? '这里就是乙家门前' : undefined }, { id: 'done', label: '罢' }] });
+    set({ title: '抱鸡', hint: near ? '到乙家门前了，放它下来' : '抱着它，送回乙家门前', choices: [{ id: 'put', label: '放下', main: near, sub: near ? '这里便是乙家门前' : undefined }, { id: 'done', label: '罢' }] });
   };
   return {
     id: 'henCatch', name: '抱鸡', anchor, spot, radius: 2.0, state, free: true,
@@ -518,12 +593,14 @@ function catchHen(k: Anlewo, F: Fauna): Act {
       set({ title: '抱鸡', hint: '它一蹲，不跑了' });
     },
     exit() {
+      end.stop();
       keep.off();
       if (phase === 'carry') { H.carry(null); }
       hand.removeFromParent();
       const av = k.player.av; av.reach('R', null); av.reach('L', null); av.setPose('stand');
     },
     update(dt) {
+      if (end.step(dt)) return;
       t += dt;
       const av = k.player.av;
       // 蹲着抱它、放它的那一会儿，村里人让开（抱着走路时不用：走着的人自己会让）
@@ -546,12 +623,12 @@ function catchHen(k: Anlewo, F: Fauna): Act {
       } else if (phase === 'put') {
         if (t > 0.9 && t - dt <= 0.9) {
           H.carry(null); hand.removeFromParent(); av.reach('R', null); av.reach('L', null); av.setPose('stand', 0.8);
-          if (H.lost.state === 'back') { phase = 'over'; k.log({ kind: 'beast', text: '把走散的鸡送回乙家' }); set({ title: '抱鸡', text: '一落地，它扑扑翅膀，咯咯两声，钻回鸡群里去了。', choices: [{ id: 'done', label: '罢' }], done: true }); }
+          if (H.lost.state === 'back') { phase = 'over'; k.log({ kind: 'beast', text: '把走散的鸡送回乙家' }); set({ title: '抱鸡', text: '一落地，它扑扑翅膀，咯咯两声，钻回鸡群去了。', choices: [{ id: 'done', label: '罢' }], done: true }); end.start('', 5); }
           else {
             // 乙家在哪一边：从行者此刻站的地方说（+x 东，+z 南）
             const home = H.lost.home, dx = home.x - k.player.pos.x, dz = home.z - k.player.pos.z, ew = dx > 0 ? '东' : '西', ns = dz > 0 ? '南' : '北';
             const dir = Math.abs(dx) > 2 * Math.abs(dz) ? ew : Math.abs(dz) > 2 * Math.abs(dx) ? ns : ew + ns;
-            phase = 'over'; set({ title: '抱鸡', text: `一落地它又溜达开了。乙家在${dir}边，那家门前那一群里才是它的伴。`, choices: [{ id: 'done', label: '罢' }] });
+            phase = 'over'; set({ title: '抱鸡', text: `才落地，它又踱开了。乙家在${dir}边，它的同伴都在那家门前。`, choices: [{ id: 'done', label: '罢' }] }); end.start('', 7);
           }
         }
       }
@@ -587,8 +664,8 @@ function wire(k: Anlewo, F: Fauna) {
     if (seen.get(w) === k.day) return;
     seen.set(w, k.day);
     if (w === 'geese' && geese) k.note(`${geese.a}，${geese.b}。——邵雍《${geese.from}》`);
-    else if (w === 'crows') k.note('寒鸦一阵阵往北坡的林子里落。');
-    else if (w === 'crane') k.note('一对白鹤顺着伊水飞过去。');
+    else if (w === 'crows') k.note('寒鸦阵阵，落向北坡林中。');
+    else if (w === 'crane') k.note('一对白鹤沿伊水飞去。');
   };
 }
 

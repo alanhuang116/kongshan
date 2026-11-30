@@ -18,21 +18,21 @@ function word(e: Entry): string {
     case 'read': {
       const m = /^(\S+?)\s*(\d+)\s*页$/.exec(t);
       if (m) return `读《${m[1]}》${num(Number(m[2]))}页`;
-      if (t === '小车') return '在小车上坐了一会儿';
+      if (t === '小车') return '在小车旁歇了歇脚';
       return t ? `读${t}` : '读书';
     }
     case 'qin': return n > 0 ? `抚琴${num(n)}声` : '抚琴';
     case 'tea': return '煮茶一壶';
     case 'wine': return n >= 3 ? `自斟${num(n)}杯，微醉即止` : n > 0 ? `自斟${num(n)}杯` : '自斟';
-    case 'rest': return '在榻上歇了一觉';
+    case 'rest': return '榻上小睡一觉';
     case 'guan': return t || '观物';
-    case 'bagua': return '在八卦盘上环视八方';
+    case 'bagua': return '转八卦盘，环视八方';
     case 'mums': return n > 0 ? `浇菊${num(n)}丛` : '浇菊';
-    case 'roadTea': return '在茶亭喝了一碗茶';
-    case 'talk': return t ? (t.startsWith('问') ? t : `与${t}说了几句`) : '与人说了几句';
+    case 'roadTea': return '在茶亭讨了碗茶';
+    case 'talk': return t ? (t.startsWith('问') ? t : `与${t}闲话几句`) : '与人闲话几句';
     case 'dipper': return t ? `认北斗，${t}` : '认北斗';
     // 托事办成了：text 是托事的名字
-    case 'favor': return t ? `替人办成：${t}` : '替人办成了一件事';
+    case 'favor': return t ? `替人办成：${t}` : '替人办成一桩事';
     default: {
       // 不认得的事：有字就照字写
       let s = t || e.kind;
@@ -62,7 +62,7 @@ export default function Journal() {
   const keys = [...days.keys()].sort().reverse();
   return (
     <Sheet title="起居注" sub={`来过${cn(Math.max(1, visits))}回`}>
-      {keys.length === 0 && <p className="journal-empty">还没有记下什么。<br />在园里做过的事、观到的象，会一笔一笔记在这里。</p>}
+      {keys.length === 0 && <p className="journal-empty">尚无所记。<br />园中做过的事、观到的象，都会记在这里。</p>}
       {keys.map((k) => {
         const t = today(new Date(k + 'T12:00:00'));
         return (
@@ -73,8 +73,8 @@ export default function Journal() {
         );
       })}
       <div className="journal-foot">
-        <p>只记在这台设备上，清掉浏览器的数据就没有了。</p>
-        {keys.length > 0 && <button className="link" onClick={() => { if (confirm('把起居注清空？（观象册不动）')) patch({ journal: [] }); }}>清空</button>}
+        <p>只记在这台设备上；清掉浏览器的数据，便都没了。</p>
+        {keys.length > 0 && <button className="link" onClick={() => { if (confirm('要清空起居注么？观象册不动。')) patch({ journal: [] }); }}>清空</button>}
       </div>
     </Sheet>
   );

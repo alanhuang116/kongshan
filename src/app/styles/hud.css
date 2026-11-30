@@ -67,19 +67,23 @@
 
 /* —— 画面里的小签（不做磨砂：每一片磨砂都要把画读回来一遍，手机上费；底色已经够实） —— */
 .markers { position: absolute; inset: 0; pointer-events: none; overflow: hidden; transition: opacity 0.5s; }
-.mk { position: absolute; left: 0; top: 0; display: grid; justify-items: center; opacity: 0; pointer-events: none; transition: opacity 0.5s; will-change: transform, opacity; padding: 6px 8px 0; }
-/* 手指点的地方比看得见的签大一圈 */
-.mk::after { content: ''; position: absolute; inset: -6px -4px -2px; }
+/* 没摆出来的签：不占一层、点不到（淡出去以后才藏起来）；摆出来的（is-on）才单独一层 */
+.mk { position: absolute; left: 0; top: 0; display: grid; justify-items: center; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.5s, visibility 0s 0.5s; padding: 9px 8px; contain: layout style; }
+.mk.is-on { visibility: visible; pointer-events: auto; transition: opacity 0.5s; will-change: transform, opacity; }
+/* 键就是签那一块，连上下的空白高四十四像素（走近了签高一些，上面的空白就少一些，签底不动）；左右再让出几像素 */
+.mk.is-near { padding-top: 1px; }
+.mk::after { content: ''; position: absolute; inset: 0 -4px; }
 .mk-tag { display: flex; align-items: center; gap: 0; height: 26px; padding: 0 12px; border-radius: 50%; background: radial-gradient(closest-side, var(--wash) 30%, color-mix(in srgb, var(--wash) 72%, transparent) 62%, transparent); font-family: var(--kai); font-size: 13.5px; letter-spacing: 0.22em; text-indent: 0.22em; white-space: nowrap; color: var(--ink); text-shadow: 0 0 3px var(--wash), 0 0 8px var(--wash); transition: height 0.3s var(--out), padding 0.3s var(--out), transform 0.3s var(--out), color 0.25s, font-size 0.3s var(--out); }
 .mk-tag i { display: none; }
 /* 怎么做（按 E / 轻点）：一方小朱印，只在走近了的那一件上出 */
 .mk-tag em { display: none; margin-left: 9px; padding: 3px 4px 2px; font-family: var(--serif); font-size: 11px; line-height: 1.15; letter-spacing: 0.06em; text-indent: 0; text-shadow: none; color: var(--zhu-ink); background: var(--zhu); -webkit-mask: var(--m-seal) 0 0 / 100% 100% no-repeat; mask: var(--m-seal) 0 0 / 100% 100% no-repeat; }
 /* 签下一笔墨线（上淡下浓），尽头一点墨：那样东西就在这一点上 */
-.mk-stem { position: relative; display: block; width: 1.5px; height: 13px; border-radius: 1px; background: linear-gradient(transparent, var(--ink-3)); }
+.mk-stem { position: absolute; left: 50%; top: calc(100% - 9px); margin-left: -0.75px; display: block; width: 1.5px; height: 14px; pointer-events: none; }
+.mk-stem i { position: absolute; inset: 0; border-radius: 1px; transform-origin: 50% 100%; background: linear-gradient(transparent, var(--ink-3)); }
 .mk-stem::after { content: ''; position: absolute; left: 50%; bottom: -3px; width: 7px; height: 7px; margin-left: -3.5px; background: var(--ink-2); -webkit-mask: var(--m-dot) center / contain no-repeat; mask: var(--m-dot) center / contain no-repeat; }
 .mk.is-near .mk-tag, .prompt .mk-tag { height: 34px; padding: 0 16px; font-size: 15.5px; color: var(--ink-max); }
 .mk.is-near .mk-tag em, .prompt .mk-tag em { display: inline-block; }
-.mk.is-near .mk-stem { height: 15px; background: linear-gradient(transparent, var(--mark)); }
+.mk.is-near .mk-stem i { background: linear-gradient(transparent, var(--mark)); }
 .mk.is-near .mk-stem::after { background: var(--mark); }
 /* 走近了的那一点上一圈墨环（朱砂；夜里是金），慢慢转、慢慢呼吸：就是这一件 */
 .mk.is-near .mk-stem::before { content: ''; position: absolute; left: 50%; bottom: -12.5px; width: 26px; height: 26px; margin-left: -13px; background: var(--mark); -webkit-mask: var(--m-ring) center / 100% 100% no-repeat; mask: var(--m-ring) center / 100% 100% no-repeat; animation: ink-breathe 2.8s ease-in-out infinite, ink-ring-in 0.6s var(--out) backwards; pointer-events: none; }

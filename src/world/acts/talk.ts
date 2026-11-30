@@ -77,11 +77,11 @@ function spare(P: Person, what: 'greet' | 'bye' | 'like' | 'ok' | 'no' | 'idle' 
   switch (what) {
     case 'greet': return kid ? ['{你}！', '{你}来啦。'] : old ? ['{你}来了，坐。', '{你}好兴致。'] : ['{你}。', '{你}来了。'];
     case 'bye': return kid ? ['{你}再来！', '{你}慢走！'] : ['{你}慢走。', '{你}得空再来。'];
-    case 'like': return kid ? ['给我的？{你}真好！'] : ['这怎么好意思……正是我想要的。', '{你}怎知道我好这一口？'];
+    case 'like': return kid ? ['给我的？{你}真好！'] : ['这怎么好意思，我正缺它。', '{你}怎知道我好这一口？'];
     case 'ok': return kid ? ['谢谢{你}！'] : ['{你}客气了，那我收下。', '多谢{你}惦记。'];
-    case 'no': return kid ? ['我娘不让我收这个。'] : ['这个我用不上，{你}留着自己用。'];
-    case 'idle': return old ? ['人老了，话就多。{你}别嫌。'] : kid ? ['{你}，你看那边！'] : ['这几日天气还好。'];
-    case 'busy': return ['手上一点活，不碍事。'];
+    case 'no': return kid ? ['我娘不让我收这个。'] : ['这个我用不上，{你}自己留着。'];
+    case 'idle': return old ? ['人老话多，{你}莫嫌。'] : kid ? ['{你}，快看那边！'] : ['一天到晚，净忙些琐碎事。'];
+    case 'busy': return ['一点零活，不碍事。'];
   }
 }
 
@@ -139,8 +139,8 @@ function giftSaid(item: string, n: number): string {
 /** 这一句之后，你怎么告辞（签上的字） */
 function byeLabel(P: Person, tags: Set<string>, lv: number): string {
   if ((P.age ?? 30) < 14) return tags.has('night') ? '快回家吧' : '去玩吧';
-  if (tags.has('night')) return '早些歇着';
-  return lv >= 3 ? '改日再来' : '你忙，我走了';
+  if (tags.has('night')) return '早些歇息';
+  return lv >= 3 ? '改日再来' : '你忙，我先告辞';
 }
 
 function make(k: Anlewo, P: Person, npc: Npc, B: Book): Act {
@@ -231,10 +231,10 @@ function make(k: Anlewo, P: Person, npc: Npc, B: Book): Act {
     if (lv >= 3 && !met.again && Math.random() < 0.45) { const h = say(B.home); if (h) { parts.push(h); asked.add('home'); } }
     if (!met.again) {
       const gift = F.treat(id);
-      if (gift) parts.push(fl((say(B.treat, ['{你}拿着这个。']) ?? '').replace(/\{物\}/g, ITEMS[gift]?.name ?? '')));
+      if (gift) parts.push(fl((say(B.treat, ['这个{你}拿着。']) ?? '').replace(/\{物\}/g, ITEMS[gift]?.name ?? '')));
     }
     // 相得以后，有求于你的会自己开口
-    if (lv >= 3 && F.offer(id)) parts.push(fl(B.favorHint ?? '{你}，正好有件事想求你。'));
+    if (lv >= 3 && F.offer(id)) parts.push(fl(B.favorHint ?? '{你}来得正好，有件事相求。'));
     show(null, parts.join('\n'));
     // 见面塞的那一样：等他转过身来，取出来递给你
     takeGot(null, 0.9);
@@ -262,7 +262,7 @@ function make(k: Anlewo, P: Person, npc: Npc, B: Book): Act {
       if (!t) { ai++; sub = 0; return ask(); }
       if (sub === 0) text = `${t.name}。${t.work.join('')}`;
       else if (sub === 1 && t.quote) { text = `老辈人传下来一句：${t.quote.text}`; extra = { source: t.quote.source }; }
-      else { text = `${t.name}三候：${t.hou.join('；')}。这是看天看物看出来的，错不了几天。`; sub = 2; }
+      else { text = `${t.name}三候：${t.hou.join('；')}。老辈人看天看物看出来的，差不了几日。`; sub = 2; }
       sub++;
       if (sub >= 3) { ai++; sub = 0; }
     } else if (q.special === 'yuqiao' && YUQIAO.length) {
@@ -322,7 +322,7 @@ function make(k: Anlewo, P: Person, npc: Npc, B: Book): Act {
       const extra = item === 'poem' && r.kind !== 'no' && F.poem ? { lines: F.poem.lines, source: F.poem.source } : {};
       show(said, parts.filter(Boolean).join('\n'), extra);
       // 回赠：他放好了你的东西，再取一样递过来，递的时候接一句
-      takeGot(r.back ? fl((say(B.back, ['{你}拿着这个，别嫌弃。']) ?? '').replace(/\{物\}/g, ITEMS[r.back.item]?.name ?? '')) : null);
+      takeGot(r.back ? fl((say(B.back, ['这个{你}拿着，莫嫌弃。']) ?? '').replace(/\{物\}/g, ITEMS[r.back.item]?.name ?? '')) : null);
     };
     if (!ex) { run(); return; }
     hush();
@@ -419,7 +419,7 @@ function make(k: Anlewo, P: Person, npc: Npc, B: Book): Act {
       else if (name === 'chat') chat();
       else if (name === 'gift') gift();
       else if (name === 'item' && typeof arg === 'string') give(arg);
-      else if (name === 'menu') { gifting = false; show(null, fl(B.after ?? '{你}还有什么话？')); }
+      else if (name === 'menu') { gifting = false; show(null, fl(B.after ?? '{你}还有话要说？')); }
       else if (name === 'bye' || name === 'done') bye();
     },
   };

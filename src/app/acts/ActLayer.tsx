@@ -4,7 +4,7 @@ import { useBrush } from '../face';
 import { actCmd, frame, getKs, leaveAct } from '../ks';
 import { ui, useStore } from '../store';
 import Copy from './Copy';
-import Panel, { hasPanel } from './Panel';
+import Panel, { hasPanel, onlyKeys } from './Panel';
 import { choicesOf, exitOf, holdOf, keysOf, meterOf, num, stepsOf, str, strList, tagsOf } from './state';
 import { HoldKey, KeyHints, MeterBar, SteerKeys, StepList, Tags, hasKeyboard } from './Widgets';
 
@@ -45,14 +45,16 @@ export default function ActLayer() {
   const quiet = !!act && (QUIET.has(kind) || st.quiet === true) && !panel && !writing && cs.length === 0 && !hold && !meter;
   // 收紧的面板（观星）：贴底一条，提示挪进面板里，不另出一块板；画不让开（天就在那里）
   const compact = !!act && !writing && panel && (COMPACT.has(act) || st.compact === true);
+  // 触屏上边走边做的事，面板里只有几枚键：不出大板（人、雪球、天上的纸鸢都得看得见），画也不让
+  const free = !!act && !!getKs()?.acts[act]?.free, bare = panel && !compact && free && touch && onlyKeys(st);
   // 有面板、有纸的时候把人让开：宽屏时它们在右，人让到左；竖屏时它们在下，人让到上
   useEffect(() => {
     let x = 0, y = 0;
     if (writing) { if (wide) x = -0.2; else y = 0.27; }
-    else if (panel && !compact) { if (wide) x = -0.13; else y = 0.21; }
+    else if (panel && !compact && !bare) { if (wide) x = -0.13; else y = 0.21; }
     frame(x, y);
     return () => frame(0, 0);
-  }, [writing, panel, wide, compact]);
+  }, [writing, panel, wide, compact, bare]);
   // Esc：这件事自己带着「做完了」的签时，Esc 就是点那枚签（它要记一笔、要先显一象的，都照常）；没有就直接起身。
   // 连按两下是「不管怎样都起身」——免得哪件事的那枚签此刻不让走。
   const exitId = exit?.id ?? '', lastEsc = useRef(0);
@@ -83,12 +85,11 @@ export default function ActLayer() {
   const count = n != null ? (n > 0 ? (total ? `${cn(total)}之${cn(n)}` : cn(n)) : '') : str(st.count) ?? '';
   // 进度：没有面板时跟在提示下面（只是看着的时候是单独的一道细线）；有面板时画在面板里
   const bar = !panel && !writing && p != null && p < 1 ? Math.max(0, p) : null;
-  const free = !!getKs()?.acts[act]?.free;
   const from = str(st.from), head = from ? (/[《「]/.test(from) ? from : `《${from}》`) : str(st.source) ?? title;
   // 右下那一枚（有按住的大键时它挪到右上）
   const corner = panel && exit ? null : !panel && !writing && exit ? exit : { id: '', label: str(st.doneLabel) ?? '毕' };
   const foot = !writing && !!((hint && !compact) || (bar != null && !quiet) || meter || keys.length);
-  const cls = ['act', writing && 'is-write', panel && 'has-panel', compact && 'is-compact', !corner && 'no-done', quiet && 'is-quiet', foot && 'has-foot', free && 'is-free', touch && 'is-touch', hold && 'has-hold', tags.length && 'has-tags'].filter(Boolean).join(' ');
+  const cls = ['act', writing && 'is-write', panel && 'has-panel', compact && 'is-compact', bare && 'has-bare', !corner && 'no-done', quiet && 'is-quiet', foot && 'has-foot', free && 'is-free', touch && 'is-touch', hold && 'has-hold', foot && meter && 'has-meter', steer && 'has-steer', tags.length && 'has-tags'].filter(Boolean).join(' ');
   return (
     <div className={cls} data-kind={kind}>
       {tags.length > 0 && <Tags tags={tags} />}
@@ -98,7 +99,7 @@ export default function ActLayer() {
         {steps && <StepList list={steps.list} at={steps.at} />}
       </header>
       <div className="act-main">
-        {writing ? <Copy key={model.join('/')} model={model} head={head} hint={hint ?? undefined} /> : panel ? <Panel st={st} compact={compact} lead={compact ? hint : null} /> : null}
+        {writing ? <Copy key={model.join('/')} model={model} head={head} hint={hint ?? undefined} /> : panel ? <Panel st={st} compact={compact} lead={compact ? hint : null} bare={bare} /> : null}
         {steer && <SteerKeys />}
         {foot && (
           <div className={`act-foot${quiet && faded ? ' is-faded' : ''}`} data-testid="act-foot">
@@ -112,7 +113,7 @@ export default function ActLayer() {
       {quiet && bar != null && <i className="act-bar is-bare"><b style={{ transform: `scaleX(${bar.toFixed(3)})` }} /></i>}
       {hold && <HoldKey hold={hold} kb={kb} />}
       {corner && (
-        <button className={`act-done${st.done ? ' is-done' : ''}`} onClick={() => (corner.id ? actCmd(corner.id) : leaveAct())} data-testid="act-done" aria-label={corner.id ? corner.label : '做完了，起身'}>{corner.label}</button>
+        <button className={`act-done${st.done ? ' is-done' : ''}${corner.label.length > 2 ? ' is-long' : ''}`} onClick={() => (corner.id ? actCmd(corner.id) : leaveAct())} data-testid="act-done" aria-label={corner.id ? corner.label : '做完了，起身'}>{corner.label}</button>
       )}
     </div>
   );

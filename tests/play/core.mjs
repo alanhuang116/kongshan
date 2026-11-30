@@ -50,12 +50,13 @@ const browser = await launch();
     // 着色器里的那几个盒子从材质的共用量里取（随便找一个画法材质）
     let A = null, B = null;
     k.world.scene.traverse((o) => { const u = o.material?.uniforms; if (!A && u?.uRoofA) { A = u.uRoofA.value; B = u.uRoofB.value; } });
-    const boxes = A ? A.filter((a) => a.z > 0).length : 0;
+    // 四个数一组：A 是中心 x、z 与半宽、半深，B 是转角的余弦、正弦与盒底、盒顶
+    let boxes = 0; for (let i = 0; A && i < A.length; i += 4) if (A[i + 2] > 0) boxes++;
     const inside = (x, y, z) => {
-      for (let i = 0; i < A.length; i++) {
-        const a = A[i], b = B[i]; if (a.z <= 0) continue;
-        const dx = x - a.x, dz = z - a.y, lx = dx * b.x + dz * b.y, lz = -dx * b.y + dz * b.x;
-        if (Math.abs(lx) < a.z && Math.abs(lz) < a.w && y > b.z && y < b.w) return true;
+      for (let i = 0; i < A.length; i += 4) {
+        if (A[i + 2] <= 0) continue;
+        const dx = x - A[i], dz = z - A[i + 1], lx = dx * B[i] + dz * B[i + 1], lz = -dx * B[i + 1] + dz * B[i];
+        if (Math.abs(lx) < A[i + 2] && Math.abs(lz) < A[i + 3] && y > B[i + 2] && y < B[i + 3]) return true;
       }
       return false;
     };

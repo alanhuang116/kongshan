@@ -83,7 +83,7 @@ export function asterismCard(k: Anlewo, a: Asterism, star: number | null, allA: 
   const where = star != null ? fmtAlt(sky.dir(star, tmp)) : fmtAlt(sky.toWorld(a.center, tmp));
   const note = (sname && NOTES[sname]) || NOTES[a.name] || (a.region < 3 && a.name.includes('垣') ? REGION_NOTE[sky.data.regions[a.region]] : '') || '';
   const nth = noteSeen(k, 'seen', a.name);
-  if (nth) k.note(`认得了一个星官：${a.name}（第${cnNum(nth)}个）`, 'stars');
+  if (nth) k.note(`认得了星官${a.name}，这是第${cnNum(nth)}个`, 'stars');
   k.sfx('starTap', { vel: 0.4 }); k.buzz(6);
   return {
     kind: 'star', title: a.name, hint: `${sname && sname !== a.name ? sname + '，' : ''}属${regionOf(sky, a)}。${where}。`,
@@ -127,7 +127,7 @@ export function smallCard(k: Anlewo, star: number): SkyCard {
   sky.stars.highlight(new Map([[star, 1]]));
   sky.labels.hideAll('sel'); sky.labels.hide('star'); sky.labels.hideAll('han-');
   k.sfx('starTap', { vel: 0.25 });
-  return { kind: 'small', title: '小星', hint: `${fmtAlt(sky.dir(star, tmp))}。不在三垣二十八宿的星官里`, text: '嘒彼小星，三五在东。', source: '《诗经·召南·小星》' };
+  return { kind: 'small', title: '小星', hint: `${fmtAlt(sky.dir(star, tmp))}。不在三垣二十八宿的星官之列`, text: '嘒彼小星，三五在东。', source: '《诗经·召南·小星》' };
 }
 
 /** 这个方向（世界里）的银经、银纬（度）与天汉在那里有多亮 */
@@ -163,16 +163,16 @@ export function hanCard(k: Anlewo, w: THREE.Vector3, l: number, b: number): SkyC
   const q = quoteOf(HAN);
   const dl = (x: number) => { let d = Math.abs(l - x) % 360; return d > 180 ? 360 - d : d; };
   // 这一段的样子（只说看得见的，不说吉凶）
-  const part = dl(0) < 25 ? '这一头朝着银河的中心（斗宿、尾宿一带），是天汉最亮、最宽的地方；夏秋的黄昏横在南天。'
-    : l > 55 && l < 90 && Math.abs(b) < 8 ? '天津（天鹅座）这一段，天汉被一道暗隙劈成两股，一直往南伸到斗宿。'
-    : dl(180) < 35 ? '这一段对着银河的外边（五车、天关一带），是天汉最淡的地方，冬夜里要细看才看得出。'
+  const part = dl(0) < 25 ? '这一头朝着银河中心，在斗宿、尾宿一带，是天汉最亮最宽处。夏秋黄昏，横在南天。'
+    : l > 55 && l < 90 && Math.abs(b) < 8 ? '天津在今天的天鹅座。天汉到这一段，被一道暗隙劈成两股，往南直伸到斗宿。'
+    : dl(180) < 35 ? '这一段朝着银河外边，在五车、天关一带，是天汉最淡处，冬夜里细看才看得出。'
     : '';
   k.sfx('starTap', { vel: 0.3 });
   return {
     kind: 'han', title: '天汉',
-    hint: `也叫云汉、河汉。这一段${best && bd < 12 * D2R ? `在${best.name}一带、` : ''}属${xiu}，${fmtAlt(w)}。`,
+    hint: `也叫云汉、河汉。这一段${best && bd < 12 * D2R ? `在${best.name}一带，` : ''}属${xiu}，${fmtAlt(w)}。`,
     text: q?.text, source: q?.source,
-    gloss: [q?.gloss, part, '那一道淡白的光，是数不清的远星挤在一起；中间暗下去的几道，是尘埃挡住了后面的星。牵牛、织女就隔着它。'].filter(Boolean).join('\n'),
+    gloss: [q?.gloss, part, '那一道淡白，是数不清的远星聚在一处；当中暗下去的几道，是尘埃挡住了后面的星。牵牛、织女便隔着它。'].filter(Boolean).join('\n'),
   };
 }
 

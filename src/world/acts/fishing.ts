@@ -73,13 +73,13 @@ export function create(k: Anlewo): Act | null {
   };
   const mouthWord = () => {
     const a = k.atmos, h = a.hour;
-    if (a.night > 0.6) return '夜里鱼少，静静坐着罢';
+    if (a.night > 0.6) return '夜里鱼少，且听溪声';
     if (k.season === 'winter') return '天冷，鱼口迟';
     if (a.dawn > 0.3 || h < 8) return '清早，鱼口正好';
-    if (a.dusk > 0.3) return '傍晚，鱼出来觅食';
+    if (a.dusk > 0.3) return '向晚，鱼出来觅食';
     if (h > 11 && h < 14.5) return k.season === 'summer' ? '晌午日头毒，鱼都沉在深处' : '晌午，鱼口慢些';
-    if (a.w.rain > 0.4) return '雨里垂钓，鱼反倒肯咬';
-    return '溪水清浅，看得见水底的石子';
+    if (a.w.rain > 0.4) return '雨中垂钓，鱼倒肯咬钩';
+    return '溪水清浅，水底石子可数';
   };
   const pickKind = (): Kind => {
     const r = Math.random(), a = k.atmos, edge = a.dawn > 0.3 || a.dusk > 0.3;
@@ -113,7 +113,7 @@ export function create(k: Anlewo): Act | null {
       rod.mesh.visible = line.mesh.visible = float.visible = creel.visible = true; fish.visible = false;
       // 镜头：在他右后方高一点，越过肩看溪心
       k.nav.setPose({ pos: S.clone().add(V(2.5, 1.35, -0.9)), look: V(S.x - 0.7, waterY + 0.45, S.z + 2.7), fov: 46, yaw: 14, up: 8, down: 8 }, 1.6);
-      set({ title: '钓鱼', hint: '在石上坐稳，把竿伸到溪心' });
+      set({ title: '钓鱼', hint: '石上坐稳，竿伸到溪心' });
     },
     exit() {
       const av = k.player.av;
@@ -174,7 +174,7 @@ export function create(k: Anlewo): Act | null {
       put({ meter: { v: clamp(1 - biteT / 0.85), lo: 0.55, hi: 1, label: '沉' } });
       if (biteT > 0.85) {
         biteT = -1; sched(1.2);
-        set({ title: '钓鱼', hint: '浮子浮上来了——饵被偷吃了', choices: [{ id: 'recast', label: '换饵再抛' }, { id: 'done', label: '收竿' }] });
+        set({ title: '钓鱼', hint: '浮子又浮上来，饵已被偷吃', choices: [{ id: 'recast', label: '换饵再抛' }, { id: 'done', label: '收竿' }] });
         phase = 'ready';
         state.hold = undefined;
       }
@@ -188,11 +188,11 @@ export function create(k: Anlewo): Act | null {
       phase = 'fight'; biteT = -1; tension = 0.5; fishD = 1; stamina = 1; run = 0; runT = 0.8; highT = 0; lowT = 0; hold = false;
       fishP.copy(floatP).setY(waterY - 0.25);
       k.buzz([12, 30, 12]);
-      set({ title: '钓鱼', hint: '上钩了！按住提竿，松手放一放', meter: { v: tension, lo: 0.36, hi: 0.76, label: '劲' }, hold: { id: 'lift', label: '提' }, keys: [{ key: '空格', label: '按住提竿' }], progress: 0, choices: [{ id: 'done', label: '收竿' }] });
+      set({ title: '钓鱼', hint: '上钩了！按住提竿，松手缓一缓', meter: { v: tension, lo: 0.36, hi: 0.76, label: '劲' }, hold: { id: 'lift', label: '提' }, keys: [{ key: '空格', label: '按住提竿' }], progress: 0, choices: [{ id: 'done', label: '收竿' }] });
     } else {
       // 提早了
       sched(1.6);
-      put({ hint: '提早了，鱼吓跑了。再等等' }, true);
+      put({ hint: '提早了，鱼已惊走，再等等' }, true);
     }
   }
   function tickFight(dt: number) {
@@ -210,8 +210,8 @@ export function create(k: Anlewo): Act | null {
     highT = tension > 0.9 ? highT + dt : Math.max(0, highT - dt * 2);
     lowT = tension < 0.14 ? lowT + dt : Math.max(0, lowT - dt);
     k.events.loop?.('line', clamp((tension - 0.3) * 1.4));
-    put({ meter: { v: tension, lo: 0.36, hi: 0.76, label: '劲' }, hold: { id: 'lift', label: '提', v: 1 - fishD }, progress: 1 - fishD, hint: tension > 0.82 ? '丝绷得太紧了，放一放！' : tension < 0.2 ? '太松了，鱼要脱钩' : run ? '鱼在挣' : '好，慢慢往岸边带' });
-    if (highT > 0.45) lose('啪的一声，丝断了。鱼带着钩跑了');
+    put({ meter: { v: tension, lo: 0.36, hi: 0.76, label: '劲' }, hold: { id: 'lift', label: '提', v: 1 - fishD }, progress: 1 - fishD, hint: tension > 0.82 ? '丝绷得太紧，快松手！' : tension < 0.2 ? '丝松了，鱼要脱钩，快提！' : run ? '鱼在挣' : '好，往岸边带' });
+    if (highT > 0.45) lose('啪的一声丝断了，鱼带着钩跑了');
     else if (lowT > 1.6) lose('丝一松，鱼脱钩跑了');
     else if (fishD <= 0) landed();
   }
@@ -232,7 +232,7 @@ export function create(k: Anlewo): Act | null {
     fish.scale.setScalar((size * 0.0312 * 1.25) / 0.2);
     fish.visible = true;
     sfx(k, 'fishSplash', { vel: 0.6, x: fishP.x, z: fishP.z }); k.land.ripple(fishP.x, fishP.z, 1);
-    set({ title: '钓鱼', text: `上来一尾${K.name}，${cnNum(size)}寸来长。`, choices: [{ id: 'creel', label: '收进鱼篓' }, { id: 'free', label: '放回溪里' }], done: true });
+    set({ title: '钓鱼', text: `钓得一尾${K.name}，${cnNum(size)}寸来长。`, choices: [{ id: 'creel', label: '收进鱼篓' }, { id: 'free', label: '放回溪里' }], done: true });
   }
   function keep(yes: boolean) {
     const K = KINDS[kind];
@@ -240,10 +240,10 @@ export function create(k: Anlewo): Act | null {
     const kinds = { ...(r.kinds ?? {}) }; kinds[K.name] = (kinds[K.name] ?? 0) + 1;
     playSet(k, 'fish', { ...r, got: (r.got ?? 0) + (yes ? 1 : 0), freed: (r.freed ?? 0) + (yes ? 0 : 1), best: Math.max(r.best ?? 0, size), kinds });
     caught++;
-    if (yes) { k.bag.add('fish', 1); sfx(k, 'flop', { vel: 0.4 }); k.log({ kind: 'play', text: `垂钓，得${K.name}一尾（${cnNum(size)}寸）` }); }
+    if (yes) { k.bag.add('fish', 1); sfx(k, 'flop', { vel: 0.4 }); k.log({ kind: 'play', text: `垂钓，得${K.name}一尾，长${cnNum(size)}寸` }); }
     else { sfx(k, 'plop', { vel: 0.5, x: fishP.x, z: fishP.z }); k.land.ripple(S.x + F.x * 1.3, S.z + 1.3, 0.8); k.log({ kind: 'play', text: `垂钓，钓上一尾${K.name}，又放回溪里` }); }
     fish.visible = false;
-    ready(yes ? '鱼在篓里扑腾了两下' : '鱼尾一摆，游回水里去了');
+    ready(yes ? '鱼在篓里扑腾两下' : '鱼尾一摆，没入水中');
     sched();
   }
   function record() {
@@ -280,8 +280,8 @@ export function create(k: Anlewo): Act | null {
       floatP.lerpVectors(from, landAt, u); floatP.y += Math.sin(Math.PI * u) * 0.9;
       if (u >= 1) {
         drift = 0;
-        if (snag) { phase = 'ready'; set({ title: '钓鱼', hint: '甩过头了，挂在对岸的草里', choices: [{ id: 'recast', label: '扯回来再抛' }, { id: 'done', label: '收竿' }] }); }
-        else { phase = 'wait'; sfx(k, 'plop', { vel: 0.3, x: landAt.x, z: landAt.z }); k.land.ripple(landAt.x, landAt.z, 0.6); set({ title: '钓鱼', hint: shallow ? '落得近了，这里水浅' : '浮子立住了。轻点是试饵，猛一沉才提', keys: [{ key: '空格', label: '提竿' }], hold: { id: 'cast', label: '提' }, choices: [{ id: 'done', label: '收竿' }] }); }
+        if (snag) { phase = 'ready'; set({ title: '钓鱼', hint: '甩过了头，挂在对岸草里', choices: [{ id: 'recast', label: '扯回来再抛' }, { id: 'done', label: '收竿' }] }); }
+        else { phase = 'wait'; sfx(k, 'plop', { vel: 0.3, x: landAt.x, z: landAt.z }); k.land.ripple(landAt.x, landAt.z, 0.6); set({ title: '钓鱼', hint: shallow ? '落得近了，此处水浅' : '浮子立住了。轻点是试饵，猛沉再提竿', keys: [{ key: '空格', label: '提竿' }], hold: { id: 'cast', label: '提' }, choices: [{ id: 'done', label: '收竿' }] }); }
       }
     } else if (phase === 'wait' || phase === 'ready' || phase === 'charge') {
       if (phase === 'wait') {

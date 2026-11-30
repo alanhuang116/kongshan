@@ -54,11 +54,11 @@ export default function XiangSheet() {
           {FANGTU_AXIS.map((t) => <span className="fangtu-axis" key={t.id}><GuaGlyph lines={t.lines} /><i>{t.name}</i></span>)}
         </div>
       </div>
-      <p className="fangtu-key">横看一行，下卦相同（左边所标）；竖看一列，上卦相同（下边所标）。乾在右下，坤在左上。</p>
+      <p className="fangtu-key">横看一行，下卦相同，标在左边；竖看一列，上卦相同，标在下边。乾在右下，坤在左上。</p>
       <TakeOne />
       {cur && has.has(cur.key)
         ? <div className="xiang-wrap" key={cur.key} ref={wrap}><GuaCard gua={cur} full /></div>
-        : <p className="sheet-note">{n === 0 ? '册上还是空的。' : ''}《易》的卦象本是从天地间取来的。在园里走到一处、赶上那个时候，站定看一会儿，那一卦就落在这张图上它自己的位置；点一格已观的，可以再看。这里不占，不问吉凶。</p>}
+        : <p className="sheet-note">{n === 0 ? '册上尚空。' : ''}《易》的卦象，本取自天地之间。在园中走到一处，正逢其时，站定看上一会儿，那一卦便落进图上自己的格子；点已观的一格，能再看一遍。此处不占，不问吉凶。</p>}
     </Sheet>
   );
 }
@@ -76,7 +76,7 @@ function TakeOne() {
   return (
     <div className="xiang-take" data-testid="xiang-take">
       <button className="key" disabled={!out} onClick={() => { if (k && takeHere(k)) openSheet(null); }} data-testid="xiang-take-go">取一象</button>
-      <p>{out ? '仰观取上卦，俯察取下卦，两卦叠成一象；可以在脚下留一盏灯，路过的人看得见。观物取象，不是起卦。' : '到外头去，才好仰观俯察。'}</p>
+      <p>{out ? '仰观取上卦，俯察取下卦，叠作一象；还能在脚下留一盏灯，路过的人看得见。这是观物取象，与起卦无涉。' : '到外头去，方好仰观俯察。'}</p>
       {mine.length > 0 && (
         <ul>
           {mine.map((m) => (
@@ -87,7 +87,7 @@ function TakeOne() {
           ))}
         </ul>
       )}
-      {mine.length > 0 && <p className="xiang-take-n">{`一人至多留三盏，三日后自己熄。你留了${cn(mine.length)}盏。`}</p>}
+      {mine.length > 0 && <p className="xiang-take-n">{`一人至多留三盏，三日后自熄。你已留${cn(mine.length)}盏。`}</p>}
     </div>
   );
 }

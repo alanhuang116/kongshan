@@ -20,12 +20,11 @@ export function shelterAt(x: number, y: number, z: number): boolean {
   const all = U.uRoofAll.value;
   if (x < all.x || z < all.y || x > all.z || z > all.w) return false;
   const A = U.uRoofA.value, B = U.uRoofB.value;
-  for (let i = 0; i < A.length; i++) {
-    const a = A[i];
-    if (a.z <= 0) continue;
-    const b = B[i], dx = x - a.x, dz = z - a.y;
-    const lx = dx * b.x + dz * b.y, lz = -dx * b.y + dz * b.x;
-    if (Math.abs(lx) < a.z - 0.05 && Math.abs(lz) < a.w - 0.05 && y > b.z - 0.3 && y < b.w + 0.05) return true;
+  // 四个数一组：A 是中心 x、z 与半宽、半深，B 是转角的余弦、正弦与盒底、盒顶
+  for (let i = 0; i < A.length; i += 4) {
+    if (A[i + 2] <= 0) continue;
+    const dx = x - A[i], dz = z - A[i + 1], lx = dx * B[i] + dz * B[i + 1], lz = -dx * B[i + 1] + dz * B[i];
+    if (Math.abs(lx) < A[i + 2] - 0.05 && Math.abs(lz) < A[i + 3] - 0.05 && y > B[i + 2] - 0.3 && y < B[i + 3] + 0.05) return true;
   }
   return false;
 }
@@ -37,12 +36,10 @@ export function nearRoof(x: number, z: number, pad: number): boolean {
   const all = U.uRoofAll.value;
   if (x < all.x - pad || z < all.y - pad || x > all.z + pad || z > all.w + pad) return false;
   const A = U.uRoofA.value, B = U.uRoofB.value;
-  for (let i = 0; i < A.length; i++) {
-    const a = A[i];
-    if (a.z <= 0) continue;
-    const b = B[i], dx = x - a.x, dz = z - a.y;
-    const lx = dx * b.x + dz * b.y, lz = -dx * b.y + dz * b.x;
-    if (Math.abs(lx) < a.z + pad && Math.abs(lz) < a.w + pad) return true;
+  for (let i = 0; i < A.length; i += 4) {
+    if (A[i + 2] <= 0) continue;
+    const dx = x - A[i], dz = z - A[i + 1], lx = dx * B[i] + dz * B[i + 1], lz = -dx * B[i + 1] + dz * B[i];
+    if (Math.abs(lx) < A[i + 2] + pad && Math.abs(lz) < A[i + 3] + pad) return true;
   }
   return false;
 }

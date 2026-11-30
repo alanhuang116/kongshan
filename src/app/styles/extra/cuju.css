@@ -1,0 +1,19 @@
+/* 蹴鞠（src/world/acts/cuju.ts）做事时界面上的几处小补。state.kind 是 'cuju'，落在 .act 的 data-kind 上；这里只认这一样，不碰别的事。
+   一趟里下面那块板（提示、表）从头到尾一样大、在同一处：提示换字、鞠在谁那边，都不许它跟着变宽变窄、表跟着变长变短。 */
+
+/* 板的宽由这里定（竖屏让开大键；窄到放不下时跟着屏宽），表占满；提示总是一行 */
+.act[data-kind='cuju']:not(.has-panel) .act-foot { box-sizing: border-box; width: min(340px, calc(100vw - 32px)); }
+.act[data-kind='cuju'] .act-foot .meter { width: 100%; }
+.act[data-kind='cuju']:not(.has-panel) .act-hint { display: grid; place-items: center; min-height: 1.75em; white-space: nowrap; letter-spacing: 0.08em; }
+
+/* 针一帧一报，不再缓缓挪过去：按下时看见的就是此刻。「正好」那一段不动 */
+.act[data-kind='cuju'] .meter-needle, .act[data-kind='cuju'] .meter-zone { transition: none; }
+/* 标出的那一段（昼是朱、夜是金）底下两个小字「正好」：提示里说的就是它 */
+.act[data-kind='cuju'] .meter:has(.meter-zone) { margin-bottom: 13px; }
+.act[data-kind='cuju'] .meter-zone::after { content: '正好'; position: absolute; left: 50%; top: calc(100% + 4px); transform: translateX(-50%); font-family: var(--kai); font-size: 11.5px; line-height: 1; letter-spacing: 0.14em; text-indent: 0.14em; white-space: nowrap; color: var(--mark); pointer-events: none; }
+
+/* 竖屏：大键在右下，板在它左边，剩多宽就多宽 */
+@media (max-width: 599px), (max-aspect-ratio: 23/20) {
+  .act[data-kind='cuju'].has-hold:not(.has-panel) .act-foot { width: calc(100% - var(--hold) - 14px); max-width: 340px; padding-left: 12px; padding-right: 12px; }
+  .act[data-kind='cuju']:not(.has-panel) .act-hint { font-size: clamp(13px, 3.7vw, 15px); letter-spacing: 0.04em; }
+}

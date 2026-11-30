@@ -33,7 +33,7 @@ function couplet(k: Anlewo): Act | null {
   const a = anchor(k, 'couplet');
   if (!a) return null;
   const { state, set } = base(k);
-  const honest = WORDS?.honest.find((s) => s.includes('闭门')) ?? '这副联常见于明人陈继儒《小窗幽记》一类的清言集里，是后人的句子；这里挂在门上，是这一处园子的意思。';
+  const honest = WORDS?.honest.find((s) => s.includes('闭门')) ?? '这副联常见于明人陈继儒《小窗幽记》一类清言集，是后人的句子。挂在门上，正合这园子的意思。';
   return {
     id: 'couplet', name: '读联', anchor: a.position.clone().add(V(0, 0.75, 0)), spot: before(a, 2.3), radius: 2.6, state,
     enter() {
@@ -64,13 +64,13 @@ function desk(k: Anlewo): Act | null {
   let from = new THREE.Vector3(), held: THREE.Object3D | null = null;
   const menu = () => {
     mode = 'menu';
-    set({ kind: 'desk', title: '书案', text: '案上两本书，近手处是《周易》与《皇极经世》；诗稿散着。', choices: [{ id: 'yi', label: '翻《周易》' }, { id: 'huangji', label: '翻《皇极经世》' }, { id: 'write', label: '写两句' }, { id: 'done', label: '起身' }] });
+    set({ kind: 'desk', title: '书案', text: '案上散着诗稿，近手处是《周易》与《皇极经世》。', choices: [{ id: 'yi', label: '翻《周易》' }, { id: 'huangji', label: '翻《皇极经世》' }, { id: 'write', label: '写两句' }, { id: 'done', label: '起身' }] });
   };
   const page = () => {
     const pg = books[book].next();
     pages++;
     k.sfx('page', { vel: 0.45 });
-    set({ kind: 'read', title: books[book].name, text: pg?.text ?? '（这一页的字迹淡了。）', source: pg?.source, gloss: pg?.gloss, choices: [{ id: 'more', label: '再翻一页' }, { id: 'close', label: '合上' }] });
+    set({ kind: 'read', title: books[book].name, text: pg?.text ?? '（这一页字迹已淡。）', source: pg?.source, gloss: pg?.gloss, choices: [{ id: 'more', label: '再翻一页' }, { id: 'close', label: '合上' }] });
   };
   const putBack = () => { if (held) { restore(); held = null; } };
   return {
@@ -122,7 +122,7 @@ function desk(k: Anlewo): Act | null {
         if (!p) return;
         mode = 'write'; wt = 0;
         if (brush) undo.push(hold(brush, av.joints.handR, [0, 0.05, 0.01], [0, 0, 0]));
-        set({ kind: 'write', title: '写两句', model: [p.a, p.b], from: p.from, source: p.source, hint: '照着写；写完了，诗稿就留在案上' });
+        set({ kind: 'write', title: '写两句', model: [p.a, p.b], from: p.from, source: p.source, hint: '照着写。写罢，诗稿便留在案上' });
         state.pair = p;
       } else if (n === 'written' && mode === 'write') {
         const p = state.pair as { a: string; b: string; from: string; source: string };
@@ -149,7 +149,7 @@ function qin(k: Anlewo): Act | null {
   const R = new THREE.Vector3(), L = new THREE.Vector3();
   // 坐处朝南（朝着院子）：他的前、右（琴首在他的右手）
   const fw = V(Math.sin(seat.rotation.y), 0, Math.cos(seat.rotation.y)), rt = V(-Math.cos(seat.rotation.y), 0, Math.sin(seat.rotation.y));
-  const hint = () => set({ kind: 'qin', title: '抚琴', hint: '琴不常弹。轻点画面，一声一声地弹', count: n, choices: [{ id: 'done', label: '罢' }] });
+  const hint = () => set({ kind: 'qin', title: '抚琴', hint: '琴不常弹。点画面，一声一声弹来', count: n, choices: [{ id: 'done', label: '罢' }] });
   return {
     id: 'qin', name: '抚琴', anchor: strings.position.clone().add(V(0, 0.6, 0)), spot: behindSeat(seat, 0.42), radius: 2.0, state, noZoom: true,
     enter() {
@@ -178,7 +178,7 @@ function qin(k: Anlewo): Act | null {
         const q = QIN[n % QIN.length];
         n++; pluck = 1;
         k.sfx('qin', { pitch: q[1], vel: 0.55 + 0.15 * Math.random() });
-        if (n >= 7) { step = 'poem'; set({ kind: 'read', title: '抚琴', lines: pm?.lines ?? [], text: pm ? undefined : '琴声停了，余音还在屋里。', source: pm ? `${pm.author}《${pm.title}》　${pm.source}` : undefined, choices: [{ id: 'again', label: '再弹几声' }, { id: 'done', label: '罢' }] }); }
+        if (n >= 7) { step = 'poem'; set({ kind: 'read', title: '抚琴', lines: pm?.lines ?? [], text: pm ? undefined : '一曲弹罢，余音尚在梁间。', source: pm ? `${pm.author}《${pm.title}》　${pm.source}` : undefined, choices: [{ id: 'again', label: '再弹几声' }, { id: 'done', label: '罢' }] }); }
         else hint();
         return true;
       },
@@ -231,7 +231,7 @@ function tea(k: Anlewo): Act | null {
     const sg = stage();
     if (sg === said && step === 'fan') { state.progress = heat; k.emitAct(); return; }
     said = sg;
-    const words = ['炭红了，壶还是凉的。点画面扇一扇；煮好了盛一碗带着，可以送人', '水响了，像风过松林', '起了细细的小泡', '滚了。点画面，提壶注茶'];
+    const words = ['炭已红，壶尚凉。点画面扇火；煮好了盛一碗带着，能送人', '水有声，如风过松林', '一串串细泡冒起', '滚了。点画面，提壶注茶'];
     set({ kind: 'tea', title: '煮茶', hint: words[sg], progress: heat, choices: [{ id: 'done', label: '罢' }] });
   };
   const setKettle = (p: THREE.Vector3, tilt: number) => {
@@ -247,12 +247,12 @@ function tea(k: Anlewo): Act | null {
     step = 'steep'; t = 0; ready = false;
     k.events.loop?.('kettle', 0.15);
     if (cup) cupWisp = k.fx?.smoke(cHome.clone().add(V(0, 0.06, 0)), { size: 0.12, rise: 0.22, amount: 0.7, warm: 0 }) ?? null;
-    set({ kind: 'tea', title: '候茶', hint: '茶在盏里慢慢舒展开', progress: 0, choices: [{ id: 'done', label: '罢' }] });
+    set({ kind: 'tea', title: '候茶', hint: '茶在盏中舒展开来', progress: 0, choices: [{ id: 'done', label: '罢' }] });
   };
   const toDrink = () => {
     if (step !== 'steep' || !ready) return;
     step = 'drink'; t = 0; sipped = false;
-    set({ kind: 'tea', title: '品茶', hint: '端起来，品一口', choices: [{ id: 'done', label: '罢' }] });
+    set({ kind: 'tea', title: '品茶', hint: '端起盏，品一口', choices: [{ id: 'done', label: '罢' }] });
   };
   const toDone = () => {
     step = 'done';
@@ -547,7 +547,7 @@ function couch(k: Anlewo): Act | null {
       sitDown(k, seatAt, { ground: HALL_Y, mat: { h: c.position.y - HALL_Y, hx: 0.9, hz: 0.38 } });
       k.player.av.setHands('lap');
       k.nav.setPose(shot(c.position, 0.35, 3.0, 1.1, 0.4, 40, { yaw: 18, up: 8, down: 8 }), 1.6);
-      set({ kind: 'rest', title: night && !k.shared ? '安歇' : '小憩', hint: k.shared ? '同游时随园中天时：躺一会儿就起' : night ? '夜深了。一觉到天亮' : '歇一会儿' });
+      set({ kind: 'rest', title: night && !k.shared ? '安歇' : '小憩', hint: k.shared ? '同游时随园中天时，略躺便起' : night ? '夜已深，一觉到天明' : '且歇片刻' });
     },
     exit() { k.veil = 0; k.world.fpsCap = 0; },
     update(dt) {
@@ -563,7 +563,7 @@ function couch(k: Anlewo): Act | null {
         k.veil = Math.max(0, 1 - t / 1.8); av.bow = Math.max(0, 0.5 - t * 0.3);
         if (t > 1.9) {
           phase = 'done'; k.veil = 0; k.world.fpsCap = 0; k.log({ kind: 'rest' });
-          if (k.shared) set({ kind: 'read', title: '起来', text: '歇了一会儿，起来了。', choices: [{ id: 'done', label: '起身' }] });
+          if (k.shared) set({ kind: 'read', title: '起来', text: '歇了片刻，起来了。', choices: [{ id: 'done', label: '起身' }] });
           else set({ kind: 'read', title: '醒来', lines: wake?.lines ?? [], text: wake ? undefined : '醒了，窗纸已白。', source: wake ? `${wake.author}《${wake.title}》　${wake.source}` : undefined, choices: [{ id: 'done', label: '起身' }] });
         }
       }
@@ -583,8 +583,8 @@ function scroll(k: Anlewo): Act | null {
     enter() {
       k.player.av.setHands('sleeve'); k.player.av.lookAt(s.position);
       k.nav.setPose(shot(s.position, 0.72, 3.2, -0.25, -0.05, 42, { yaw: 16, up: 12, down: 10 }), 1.6);
-      const text = [w1 ? `「${w1.text}」——${w1.source}` : '', w2 ? `「${w2.text}」——${w2.source}` : ''].filter(Boolean).join('\n') || '六十四卦，外圆内方：圆的是天，方的是地。乾在上，坤在下。';
-      set({ kind: 'read', title: '先天图', text, hint: '六十四卦方圆图：外圆象天，内方象地', choices: [{ id: 'album', label: '观象册' }, { id: 'done', label: '毕' }] });
+      const text = [w1 ? `「${w1.text}」——${w1.source}` : '', w2 ? `「${w2.text}」——${w2.source}` : ''].filter(Boolean).join('\n') || '六十四卦，外圆内方。圆者象天，方者象地；乾在上，坤在下。';
+      set({ kind: 'read', title: '先天图', text, hint: '六十四卦方圆图，外圆象天，内方象地', choices: [{ id: 'album', label: '观象册' }, { id: 'done', label: '毕' }] });
     },
     exit() { k.player.av.lookAt(null); },
     cmd(n) { if (n === 'album') k.events.open?.('album'); else if (n === 'done') k.exitAct(); },

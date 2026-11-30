@@ -28,11 +28,11 @@ export interface Tier {
 /** 坐下先调息几秒，才有天象 */
 export const SETTLE = 6;
 export const TIERS: Tier[] = [
-  { id: 'shi', name: '一时', from: SETTLE, dur: 40, need: 0, note: '一个时辰过去：日影移过，云起山腰' },
-  { id: 'ye', name: '一夜', from: SETTLE + 40, dur: 50, need: 1, note: '天黑到天亮：北斗绕着北极转' },
-  { id: 'yue', name: '一月', from: SETTLE + 90, dur: 50, need: 2, note: '上弦到残月：月一夜一夜地圆，又一夜一夜地缺' },
-  { id: 'sui', name: '一岁', from: SETTLE + 140, dur: 60, need: 3, note: '四时轮过一遍：春花、夏荷、秋菊、冬雪' },
-  { id: 'ding', name: '入定', from: SETTLE + 200, dur: 60, need: 4, note: '一会，一万零八百年：北极离开勾陈一，星移斗转' },
+  { id: 'shi', name: '一时', from: SETTLE, dur: 40, need: 0, note: '一个时辰过去，日影移过，云起山腰' },
+  { id: 'ye', name: '一夜', from: SETTLE + 40, dur: 50, need: 1, note: '天黑到天亮，北斗绕着北极转' },
+  { id: 'yue', name: '一月', from: SETTLE + 90, dur: 50, need: 2, note: '从上弦到残月，月一夜夜圆，又一夜夜缺' },
+  { id: 'sui', name: '一岁', from: SETTLE + 140, dur: 60, need: 3, note: '四时轮过一遍，春花夏荷，秋菊冬雪' },
+  { id: 'ding', name: '入定', from: SETTLE + 200, dur: 60, need: 4, note: '一会有一万零八百年，北极离了勾陈一，斗转星移' },
 ];
 /** 修为第 level 重够得着的最深一境（0…4） */
 export const tierCap = (level: number) => Math.max(0, Math.min(TIERS.length - 1, Math.floor(level)));

@@ -81,10 +81,10 @@ export default function SkySheet() {
       {sky && (
         <p className="sheet-note sky-lock" data-testid="sky-lock">
           {sky.own
-            ? '你拨的是自己的天时，同屋的人看到的仍是园中此刻。点上面「回到此刻」，再随园中。'
+            ? '这是你自己拨的天时，同屋的人见到的仍是园中此刻。点上面「回到此刻」，便又随园中。'
             : sky.self
-              ? '同游中，园中天时随最早来的一位——此刻是你：按你这里真实的钟点与节气走，同屋的人都随你。天气你可以拨，大家跟着变；别的也能拨，拨了只是你自己的。'
-              : `同游中，园中天时随最早来的一位「${sky.host}」：按那里真实的钟点与节气走，天气也随那一位${tzDiff(sky.tz) ? `（${tzDiff(sky.tz)}）` : ''}。你也可以自己拨，拨了只是你自己的，「回到此刻」再随园中。`}
+              ? '同游时，园中天时随最早来的一位，此刻便是你：钟点、节气照你那里的，同屋的人都随你。天气由你来拨，众人同见；别样也能拨，只你自己看得到。'
+              : `同游时，园中天时随最早来的一位「${sky.host}」：钟点、节气照那里的，天气也随那一位${tzDiff(sky.tz) ? `（${tzDiff(sky.tz)}）` : ''}。你也能自己拨，只你自己看得到；点「回到此刻」，便又随园中。`}
         </p>
       )}
       <div className="dial">
@@ -138,7 +138,7 @@ export default function SkySheet() {
               <button key={label} className={i === flowAt && !lock ? 'is-on' : ''} onClick={() => setFlow(v)} aria-pressed={i === flowAt && !lock} data-testid={`flow-${i}`}>{label}</button>
             ))}
           </div>
-          <p className="pick-note">{lock ? '同游时跟着真实的钟点走，一个钟头就是一个钟头' : followNow ? '随此刻时，跟着你那里的钟点走；选一档会走的，就从此刻起照那一档走' : FLOWS[flowAt][2]}</p>
+          <p className="pick-note">{lock ? '同游时照真钟点走，园中一个钟头便是一个钟头' : followNow ? '随此刻时，照你那里的钟点走；另挑一档，便从此刻起照那一档走' : FLOWS[flowAt][2]}</p>
         </div>
       </div>
       <div className="pick">
@@ -159,7 +159,7 @@ export default function SkySheet() {
         </div>
       </div>
       <p className="sheet-note">{XIAOXI_NOTE[0]}</p>
-      <p className="sheet-note">圆上的朱点是此刻的日头，粗的一段弧是夜。按月时圈上是十二个月，点一月就到那一月（季跟着换）；按时辰时圈上是十二时辰，点一时就到那个时辰。四时之下的三卦，是那一季三个月各配的一卦。「随此刻」跟着你那里的钟点走，月的盈亏按今天的农历。过了子夜、或在榻上睡到天亮，就是又一日。</p>
+      <p className="sheet-note">圆上朱点是此刻的日头，粗的一段弧是夜。按月时，圈上是十二个月，点哪个月便到哪个月，季节随着换；按时辰时，圈上是十二时辰，点哪个便到哪个。四时之下各有三卦，配那一季的三个月。「随此刻」照你那里的钟点走，月的圆缺照今日农历。过了子夜，或在榻上睡到天明，便又是一日。</p>
       {term?.hou?.length ? <p className="sheet-note">今日在{term.name}。{term.name}三候：{term.hou.join('；')}。{HOU_SOURCE ? `——${HOU_SOURCE}` : ''}</p> : null}
       {XIAOXI_NOTE.length > 1 && (
         <details className="more">

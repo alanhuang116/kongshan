@@ -123,23 +123,24 @@ export function buildMore(c: Ctx, sub?: string[]): void {
     let zE = 0;
     while (zE < 4 && G(0, zE) > wy - 0.02) zE += 0.05;
     const ys = wy + 0.84, wr = 1.06, zw = zE + 1.0, zc = -0.6;
-    // 碓屋：四根柱，北、西两面土墙，朝溪的一面敞着
-    const hx0 = -3.95, hx1 = 0.45, hz0 = -2.15, hz1 = 0.85, hh = 2.05;
+    // 碓屋：四根柱，北面一堵土墙，到西北角往南拐一小段；朝溪（南）与朝西敞着——人从西头走到石臼跟前（东头横着水轮的长轴）。
+    // 檐口离地要过得去一个戴高冠的人（西头檐下最低处离地两米）；朝溪的两根柱立在浅水里
+    const hx0 = -3.95, hx1 = 0.45, hz0 = -2.15, hz1 = 0.85, hh = 2.6, hzW = -1.2;
     for (const [x, z] of [[hx0, hz0], [hx1, hz0], [hx1, hz1], [hx0, hz1]]) b.add('wood', post(x, z * sd, G(x, z) - 0.1, gb + hh, 0.085, 360 + x + z));
     b.add('earth', earthWall(hx0, hx1, gb - 0.2, gb + hh - 0.1, Math.min(hz0 * sd, (hz0 + 0.3) * sd), Math.max(hz0 * sd, (hz0 + 0.3) * sd), 361, gb + hh - 0.7, gb));
-    b.add('earth', earthWall(hx0, hx0 + 0.3, gb - 0.2, gb + hh - 0.1, Math.min((hz0 + 0.3) * sd, hz1 * sd), Math.max((hz0 + 0.3) * sd, hz1 * sd), 362, gb + hh - 0.7, gb));
+    b.add('earth', earthWall(hx0, hx0 + 0.3, gb - 0.2, gb + hh - 0.1, Math.min((hz0 + 0.3) * sd, hzW * sd), Math.max((hz0 + 0.3) * sd, hzW * sd), 362, gb + hh - 0.7, gb));
     const th = thatchRoof({ w: hx1 - hx0 + 1.3, d: hz1 - hz0 + 1.3, rise: 1.5, hip: 1.45, thick: 0.22, sag: 0.25, lift: 0.1, ridgeSag: 0.08, round: 0.6, droop: 0.14, courses: 2, step: 0.05, rag: 0.075, cell: c.low ? 0.24 : 0.15, seed: 363, roll: 0.14 });
     b.add('thatch', th.thatch.translate((hx0 + hx1) / 2, gb + hh - 0.02, ((hz0 + hz1) / 2) * sd));
     if (th.bamboo) b.add('bamboo', th.bamboo.translate((hx0 + hx1) / 2, gb + hh - 0.02, ((hz0 + hz1) / 2) * sd));
     // 石臼、轴承的桩
-    const mx = -3.0;
-    b.add('stone', renormal(wobble(lathe([[0.3, -0.2], [0.36, 0.26], [0.27, 0.3], [0.2, 0.2], [0.12, 0.1], [0.001, 0.08]], 10), 0.012, 3, 364, 0), 50).translate(mx, gb, zc * sd));
-    obj.push(dye(cyl(0.2, 0.2, 0.01, 10).translate(mx, gb + 0.19, zc * sd), [0.95, 0.9, 0.72], 1.1));
+    const mx = -3.0, gm = Math.max(gb, G(mx, zc - 0.36) - 0.27);
+    b.add('stone', renormal(wobble(lathe([[0.3, -0.36], [0.36, 0.26], [0.27, 0.3], [0.2, 0.2], [0.12, 0.1], [0.001, 0.08]], 10), 0.012, 3, 364, 0), 50).translate(mx, gm, zc * sd));
+    obj.push(dye(cyl(0.2, 0.2, 0.01, 10).translate(mx, gm + 0.19, zc * sd), [0.95, 0.9, 0.72], 1.1));
     for (const z of [zw + 0.5, -1.25]) for (const e of [-1, 1]) b.add('wood', pole(v3(e * 0.2, G(0, z) - 0.4, z * sd), v3(e * 0.06, ys + 0.16, z * sd), 0.06, 0.05, 6));
     for (const e of [-1, 1]) b.add('wood', post(-1.0, (zc + e * 0.25) * sd, gb - 0.2, ys + 0.3, 0.06, 365 + e, 6));
     // 一袋谷、一只簸箕
-    obj.push(dye(wobble(lathe([[0.001, 0], [0.2, 0.02], [0.24, 0.25], [0.16, 0.5], [0.07, 0.56], [0.1, 0.62], [0.001, 0.6]], 9), 0.02, 3, 366, 0), INK.hemp, 1.3).translate(-3.5, gb, -1.5 * sd));
-    obj.push(dye(lathe([[0.001, 0], [0.3, 0], [0.34, 0.07], [0.325, 0.07], [0.29, 0.015], [0.001, 0.015]], 12), INK.bamboo, 1.5).translate(-2.2, gb + 0.01, -1.55 * sd));
+    obj.push(dye(wobble(lathe([[0.001, 0], [0.2, 0.02], [0.24, 0.25], [0.16, 0.5], [0.07, 0.56], [0.1, 0.62], [0.001, 0.6]], 9), 0.02, 3, 366, 0), INK.hemp, 1.3).translate(-3.42, G(-3.42, -1.62) - 0.02, -1.62 * sd));
+    obj.push(dye(lathe([[0.001, 0], [0.3, 0], [0.34, 0.07], [0.325, 0.07], [0.29, 0.015], [0.001, 0.015]], 12), INK.hemp, 1.5).scale(0.78, 1, 0.78).rotateX((Math.PI / 2) * sd).translate(-1.9, gb + 1.75, (hz0 + 0.31) * sd));
     b.pop();
     // 水轮连着长轴（可转；原点在轴心上，绕自己的 z 轴转）
     {
@@ -151,7 +152,7 @@ export function buildMore(c: Ctx, sub?: string[]): void {
       const wheel = c.part('millWheel', 'wood', g.map((q) => (sd < 0 ? q.rotateY(Math.PI) : q)), v3(0, ys, zw * sd), undefined, grp);
       wheel.userData = { speed: 0.75, axis: 'z' };
       // 碓：一根长木，支在两根矮桩上；碓头朝上游，装一截杵。原点在支点，绕自己的 z 轴转（负角度是抬头）
-      const hg: Geo[] = [], py = 0.12, slope = Math.atan2(gb + 0.82 - (ys + py), 2.0);
+      const hg: Geo[] = [], py = 0.12, slope = Math.atan2(gm + 0.82 - (ys + py), 2.0);
       const bm = M.rz(-slope);
       hg.push(wobble(box(2.85, 0.15, 0.13, 'x').translate(-0.62, 0, 0), 0.006, 2, 367, 40).applyMatrix4(bm));
       hg.push(cyl(0.035, 0.035, 0.56, 6).rotateX(Math.PI / 2));
@@ -172,10 +173,17 @@ export function buildMore(c: Ctx, sub?: string[]): void {
         was = k;
       });
     }
-    // 站在碓屋敞着的一边、石臼下游一步远的地方，面朝石臼（上游）
-    const [ax, az] = W(mx + 1.0, 0.25);
-    c.anchor('mill', ax, G(mx + 1.0, 0.25), az, Math.atan2(tx, tz));
-    { const [x, z] = W((hx0 + hx1) / 2, (hz0 + hz1) / 2); c.solid({ id: '碓房', kind: 'rect', x, z, w: hx1 - hx0, d: hz1 - hz0, yaw }); }
+    // 站在石臼西头（上游）一步远的地方，面朝石臼（顺着溪流的方向）：从敞着的西面走进来就到，碓头落下来在臼的那一边
+    const [ax, az] = W(mx - 0.72, zc);
+    c.anchor('mill', ax, G(mx - 0.72, zc), az, Math.atan2(tx, tz));
+    // 占地：北墙（连着北边两根柱）、西北角那一小段墙、朝溪的两根柱、石臼、碓与水轮的长轴那一块（一整块的话人就进不去了）；檐口只给「檐下不积雪、不淋雨」用，不挡路
+    const rectAt = (id: string, x0: number, x1: number, z0: number, z1: number, o: { top?: number; roof?: number } = {}) => { const [x, z] = W((x0 + x1) / 2, (z0 + z1) / 2); c.solid({ id, kind: 'rect', x, z, w: x1 - x0, d: z1 - z0, yaw, ...o }); };
+    rectAt('碓房·北墙', hx0 - 0.1, hx1 + 0.1, hz0 - 0.1, hz0 + 0.3);
+    rectAt('碓房·西墙', hx0, hx0 + 0.3, hz0, hzW);
+    rectAt('水碓·碓与轴', mx + 0.4, hx1, -1.32, hz1 + 0.1);
+    for (const [px, pz] of [[hx0, hz1], [hx1, hz1]]) { const [x, z] = W(px, pz); c.solid({ id: '碓房柱', kind: 'disc', x, z, r: 0.1 }); }
+    { const [x, z] = W(mx, zc); c.solid({ id: '水碓·石臼', kind: 'disc', x, z, r: 0.36 }); }
+    rectAt('水碓·檐口', hx0 - 0.5, hx1 + 0.5, hz0 - 0.5, hz1 + 0.5, { top: gb + hh - 0.1, roof: gb + hh - 0.1 });
     { const [x, z] = W(0, zw); c.solid({ id: '水碓·水轮', kind: 'rect', x, z, w: 2.3, d: 0.8, yaw }); }
   }
 

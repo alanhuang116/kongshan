@@ -120,6 +120,23 @@ export interface ReachOpts {
   rate?: number;
 }
 
+/**
+ * 踢一脚（蹴鞠）：每帧给一份，身子照着它的时刻摆（备、收、抡、碰、随、收回，见 kick.ts）。碰上那一刻脚背正好贴着鞠。
+ * 只在站着时做；撑着的那只脚不动，前襟掀开露出脚来。给 null 收住（脚、身子缓缓放回去）。
+ */
+export interface Kick {
+  /** 用哪只脚 */ side: Side;
+  /** up 颠（脚背托起来）· pass 传（脚背往前上方送）· chip 挑（脚尖把地上的鞠挑起来） */
+  kind: 'up' | 'pass' | 'chip';
+  /** 碰上那一刻鞠心在哪（世界）、鞠的半径（米）。踢个空时给脚本来该碰到的那一点 */
+  ball: THREE.Vector3; r: number;
+  /** 离碰上的那一刻几秒：之前是负的，之后是正的 */
+  t: number;
+  /** 哪一刻起的脚（也从碰上算，是负的；可以是将来的一刻）；还不知道起不起脚（只是备着）给 null */
+  press: number | null;
+  /** 第几脚：换了一脚就换一个数（同一只脚、同一样接连踢两脚时，身子靠它分得清） */ n?: number;
+}
+
 export interface Avatar {
   /** 根：原点在两脚之间的地面上，面朝自己的 +z。外面设 position 与 rotation.y */
   root: THREE.Group;
@@ -146,6 +163,8 @@ export interface Avatar {
   reach(side: Side, target: THREE.Vector3 | null, o?: ReachOpts): void;
   /** 头转向世界里的一点（有限度）；null 则看前方 */
   lookAt(p: THREE.Vector3 | null): void;
+  /** 踢一脚（每帧给；null 收住） */
+  kick?(k: Kick | null): void;
   /**
    * 每帧调用。speed：地面速度（米/秒，0 即站着）；climb：坡度（升/程，上台阶为正、下为负）；turn：转身的角速度（弧度/秒，用来让身子略倾）。
    */

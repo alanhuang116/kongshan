@@ -105,7 +105,7 @@ export function create(k: Anlewo): Act | null {
   const choices = () => [{ id: 'xiang', label: '四象' }, { id: 'shift', label: '候星移' }, { id: 'done', label: '起身' }];
   const hintNow = () => {
     const sh = sky.shower();
-    return sh && sh.k > 0.3 ? `这几夜流星多，像是从${sh.near}一带射出来的。拖动看四方，点一颗星` : '拖动看四方的天；点一颗星，看它是哪一官';
+    return sh && sh.k > 0.3 ? `这几夜流星多，像从${sh.near}一带飞来。拖动看四方，点一颗星` : '拖动看四方，点一颗星，看它是哪一官';
   };
   const showLines = () => { sky.lines.setAll(linesOn ? ALL_A : 0, 0.8); };
   /** 观星录（k.mem 'stars'）：认得了哪些星官、哪几颗行星，看过哪几象，看了几夜、见了几颗流星 */
@@ -190,7 +190,7 @@ export function create(k: Anlewo): Act | null {
     // 朝北看：众星绕着北极转
     gaze.yaw = Math.PI; gaze.pitch = 0.78;
     k.world.fpsCap = 0;
-    set({ kind: 'stars', title: '候星移', hint: '一个时辰一个时辰地过去：众星绕着北极转', progress: 0, quiet: true });
+    set({ kind: 'stars', title: '候星移', hint: '时辰一个个过去，众星绕着北极转', progress: 0, quiet: true });
   }
 
   const act: Act & { on(): boolean } = {
@@ -270,7 +270,7 @@ export function create(k: Anlewo): Act | null {
           phase = 'menu';
           const pair = PAIRS.find((p) => p.id === 'c07') ?? PAIRS.find((p) => p.id === 'c08');
           const s = pair ? null : { text: '斗转星移。', source: '' };
-          set({ kind: 'stars', title: '候星移', text: pair ? `${pair.a}，${pair.b}。` : s!.text, source: pair ? `邵雍《${pair.from}》` : undefined, gloss: '六个时辰过去，北斗绕着北极转了半圈；东边又升起了别的星。', choices: [{ id: 'unshift', label: '回到此刻' }, { id: 'done', label: '起身' }] });
+          set({ kind: 'stars', title: '候星移', text: pair ? `${pair.a}，${pair.b}。` : s!.text, source: pair ? `邵雍《${pair.from}》` : undefined, gloss: '六个时辰过去，北斗绕着北极转了半圈，东边又有别的星升起。', choices: [{ id: 'unshift', label: '回到此刻' }, { id: 'done', label: '起身' }] });
           k.log({ kind: 'stars', text: '候星移' });
         }
       }

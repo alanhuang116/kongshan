@@ -41,7 +41,7 @@ function dip(k: Anlewo, F: Farm, d: (typeof DIPS)[number]): Act {
   const cam = new Cam(k), press = new Press();
   const wp = V(d.water.x, d.water.y, d.water.z);
   let fill = 0, phase: 'dip' | 'lift' | 'done' | 'no' = 'dip', t = 0, splashed = false;
-  const ui = (extra: Record<string, unknown> = {}) => set({ title: '打水', hint: fill === 0 && k.bag.count('water') === 0 ? '按住，把桶按进水里；满了自己提上来' : '', hold: { id: 'dip', label: '舀', v: fill }, meter: { v: fill, lo: 0.85, hi: 1, label: '桶' }, count: k.bag.count('water'), total: 2, choices: [BYE], ...extra });
+  const ui = (extra: Record<string, unknown> = {}) => set({ title: '打水', hint: fill === 0 && k.bag.count('water') === 0 ? '按住，把桶压进水里；满了自会提上来' : '', hold: { id: 'dip', label: '舀', v: fill }, meter: { v: fill, lo: 0.85, hi: 1, label: '桶' }, count: k.bag.count('water'), total: 2, choices: [BYE], ...extra });
   const act: FAct = {
     id: `farm:${d.id}`, name: '打水', anchor: wp.clone().add(V(0, 1.1, 0)), spot: { x: d.x, z: d.z, yaw: d.yaw }, radius: 2.6, state, noZoom: true,
     on() { return k.bag.count('water') < 2 && k.atmos.night < 0.7; },
@@ -74,7 +74,7 @@ function dip(k: Anlewo, F: Farm, d: (typeof DIPS)[number]): Act {
           if (k.bag.count('water') >= 2) {
             phase = 'done'; av.reach('R', null); av.bow = 0;
             F.worked();
-            set({ title: '打水', text: `打满了一担水。\n${F.guide.tell('water', 2)}`, done: true, choices: waterGo(F) });
+            set({ title: '打水', text: `一担水打满了。\n${F.guide.tell('water', 2)}`, done: true, choices: waterGo(F) });
             return;
           }
           phase = 'dip'; ui();
@@ -118,7 +118,7 @@ function well(k: Anlewo, F: Farm): Act {
   let up = 0, ang = 0, phase: 'crank' | 'take' | 'done' | 'no' = 'crank', t = 0, creak = 0;
   const DEPTH = 2.8;
   const bucketPos = () => V(W.x + 0.03, W.top + 0.85 - DEPTH * (1 - up), W.z);
-  const ui = (extra: Record<string, unknown> = {}) => set({ title: '打水', hint: up < 0.05 && k.bag.count('water') === 0 ? '按住摇辘轳；一松手桶就往下滑' : '', hold: { id: 'crank', label: '摇', v: up }, meter: { v: up, lo: 0.94, hi: 1, label: '井绳' }, count: k.bag.count('water'), total: 2, choices: [BYE], ...extra });
+  const ui = (extra: Record<string, unknown> = {}) => set({ title: '打水', hint: up < 0.05 && k.bag.count('water') === 0 ? '按住摇辘轳，一松手桶便往下滑' : '', hold: { id: 'crank', label: '摇', v: up }, meter: { v: up, lo: 0.94, hi: 1, label: '井绳' }, count: k.bag.count('water'), total: 2, choices: [BYE], ...extra });
   const act: FAct = {
     id: 'farm:well', name: '打水', anchor: V(W.x, W.top + 1.6, W.z), spot: { x: W.spot.x, z: W.spot.z, yaw: W.spot.yaw }, radius: 2.4, state, noZoom: true,
     on() { return k.bag.count('water') < 2 && k.atmos.night < 0.75; },
@@ -169,7 +169,7 @@ function well(k: Anlewo, F: Farm): Act {
           if (k.bag.count('water') >= 2) {
             phase = 'done'; av.reach('R', null); av.reach('L', null);
             F.worked();
-            set({ title: '打水', text: `一担水打满了。井水凉，浇地、煮茶都好。\n${F.guide.tell('water', 2)}`, done: true, choices: waterGo(F) });
+            set({ title: '打水', text: `一担水打满了。井水清凉，浇地煮茶都好。\n${F.guide.tell('water', 2)}`, done: true, choices: waterGo(F) });
             return;
           }
           up = 0; phase = 'crank'; k.sfx('bucket', { variant: 'splash', vel: 0.4 } as unknown as { vel: number });
@@ -205,7 +205,7 @@ function peachAct(k: Anlewo, F: Farm): Act {
       press.reset(); picked = 0; t = 0; phase = 'pick'; target = null;
       const c = V(PEACH.x, ground(PEACH.x, PEACH.z), PEACH.z), v = clearView(c.clone().lerp(k.player.pos, 0.5), sp.yaw + PI + 0.8, 4.2, 1.6, 1.4); cam.start(v.pos, v.look, 44, 1.4);
       k.player.av.setHands('free');
-      set({ title: '摘桃', hint: '按住，伸手够一个桃，拧下来', hold: { id: 'pick', label: '摘' }, count: 0, choices: [BYE] });
+      set({ title: '摘桃', hint: '按住，伸手够桃，一拧便下', hold: { id: 'pick', label: '摘' }, count: 0, choices: [BYE] });
     },
     exit() { const av = k.player.av; av.reach('R', null); av.reach('L', null); av.lookAt(null); if (picked) k.note(`摘了${picked}个桃`, 'farm'); },
     update(dt) {
@@ -237,7 +237,7 @@ function peachAct(k: Anlewo, F: Farm): Act {
   const finish = () => {
     phase = 'done'; press.reset(); k.player.av.reach('R', null);
     F.worked();
-    set({ title: '摘桃', text: picked ? `摘了${picked}个桃，毛茸茸的，有一点红。${F.peachLeft > 0 ? '高处的够不着，留给鸟吃。' : ''}` : '够得着的都摘完了。', done: picked > 0, choices: [BYE] });
+    set({ title: '摘桃', text: picked ? `摘了${picked}个桃，毛茸茸的，透着点红。${F.peachLeft > 0 ? '高处的够不着，留与鸟雀。' : ''}` : '够得着的都摘了。', done: picked > 0, choices: [BYE] });
   };
   return act;
 }
@@ -253,7 +253,7 @@ function poleAct(k: Anlewo, F: Farm, tree: TreeAt | null, kind: 'jujube' | 'pers
   const J = kind === 'jujube';
   const C: [number, number, number] = J ? [0.92, 0.45, 0.38] : [1, 0.62, 0.32];
   let t = 0, strikes = 0, got = 0, phase: 'hit' | 'gather' | 'done' | 'no' = 'hit', swingT = -1;
-  const ui = () => set({ title: J ? '打枣' : '摘柿', hint: strikes === 0 ? (J ? '按住，竹竿往枝上打' : '按住，竹竿梢的杈子夹住柿子一拧') : '', hold: { id: 'hit', label: J ? '打' : '够' }, count: got, choices: [BYE] });
+  const ui = () => set({ title: J ? '打枣' : '摘柿', hint: strikes === 0 ? (J ? '按住，竹竿往枝上打' : '按住，用竿梢夹住柿子一拧') : '', hold: { id: 'hit', label: J ? '打' : '够' }, count: got, choices: [BYE] });
   const act: FAct = {
     id: `farm:${kind}`, name: J ? '打枣' : '摘柿', anchor: crown.clone().add(V(0, 0.6, 0)), spot: { x: sp.x, z: sp.z, yaw: sp.yaw }, radius: 3, state, noZoom: true,
     on() { return k.season === 'autumn' && k.atmos.night < 0.7; },
@@ -306,7 +306,7 @@ function poleAct(k: Anlewo, F: Farm, tree: TreeAt | null, kind: 'jujube' | 'pers
           if (swingT >= 0.6) swingT = -1;
         } else if (e.pressed || press.down) swingT = 0;
         if (swingT < 0 && ((J && strikes >= 3) || (!J && got >= 3))) {
-          if (J) { phase = 'gather'; t = 0; set({ title: '打枣', hint: '枣落了一地。按住，蹲下去拾', hold: { id: 'hit', label: '拾' }, count: 0, choices: [BYE] }); restore(); av.reach('L', null); }
+          if (J) { phase = 'gather'; t = 0; set({ title: '打枣', hint: '枣落了一地。按住，蹲下拾枣', hold: { id: 'hit', label: '拾' }, count: 0, choices: [BYE] }); restore(); av.reach('L', null); }
           else finish();
         }
       } else if (phase === 'gather') {
@@ -330,7 +330,7 @@ function poleAct(k: Anlewo, F: Farm, tree: TreeAt | null, kind: 'jujube' | 'pers
     phase = 'done'; press.reset();
     const av = k.player.av; av.reach('R', null); av.reach('L', null); av.setPose('stand', 0.6);
     F.worked(J ? '打枣' : '摘柿子');
-    set(J ? { title: '打枣', text: `拾了${got}捧红枣。`, lines: [QUOTES.jujube.text], source: QUOTES.jujube.source, done: true, choices: [BYE] } : { title: '摘柿', text: `摘了${got}个柿子，放几天就软了、甜了。`, done: true, choices: [BYE] });
+    set(J ? { title: '打枣', text: `拾了${got}捧红枣。`, lines: [QUOTES.jujube.text], source: QUOTES.jujube.source, done: true, choices: [BYE] } : { title: '摘柿', text: `摘了${got}个柿子，放上几日，又软又甜。`, done: true, choices: [BYE] });
   };
   return act;
 }
@@ -350,7 +350,7 @@ function mulberry(k: Anlewo, F: Farm): Act {
       const c = V(MULBERRY.x, gy, MULBERRY.z), v = clearView(c.clone().lerp(k.player.pos, 0.5), sp.yaw + PI + 0.8, 4.0, 1.5, 1.2); cam.start(v.pos, v.look, 44, 1.4);
       k.player.av.setHands('free');
       grip(k, undo, basket, 'L', [0, 0.02, 0.06], [0, 0, 0]);
-      set({ title: '采桑', hint: '按住，一把一把地采', hold: { id: 'pick', label: '采' }, count: 0, choices: [BYE] });
+      set({ title: '采桑', hint: '按住，一把一把采下', hold: { id: 'pick', label: '采' }, count: 0, choices: [BYE] });
     },
     exit() { restore(); const av = k.player.av; av.reach('R', null); av.lookAt(null); if (got) k.note(`采了桑叶${got}把`, 'farm'); },
     update(dt) {

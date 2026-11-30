@@ -32,13 +32,13 @@ export const WORDS: Words = {
   title: isStr(w.title) ? w.title : '安乐窝',
   subtitle: isStr(w.subtitle) ? w.subtitle : '心能安处即桃源',
   seal: isStr(w.seal) ? w.seal : '桃源',
-  entry: strs(w.entry) ?? ['桃花开了，沿着溪水慢慢走进来。'],
+  entry: strs(w.entry) ?? ['桃花开了，可沿溪缓缓而来。'],
   about: strs(w.about) ?? [
-    '北宋的邵雍把自己住的地方叫作「安乐窝」。这里把它想成洛阳城南、伊水北岸的一处田园：一条溪，一片桃林，几间草堂，屋后的池与亭，溪南的田，东头的邻家，远处是伊水与群山。',
-    '这里没有要完成的事。慢慢走，四处看；走近了什么，可以停下来做一会儿。',
-    '邵雍一生治《易》。在这里，《易》不拿来占问，只是看：井台上是井，炉上的水是既济，一天十二个时辰、一年十二个月，各是一卦。',
+    '北宋邵雍名其居曰「安乐窝」。此园把它想作洛阳城南、伊水北岸的一处田园：一溪桃花，几间草堂，屋后有池有亭，溪南是田，东头是邻家，远处是伊水与群山。',
+    '园中无事催人。信步走走，四下看看；遇着喜欢的，便停下做一会儿。',
+    '邵雍一生治《易》。此园不拿《易》占问，只拿来看：井台是井，炉上的水是既济，一日十二时辰、一年十二月，各配一卦。',
   ],
-  honest: strs(w.honest) ?? ['这一页的文字还没有备好。眼下看到的是界面里垫着的几句，都是本应用自己的话，不是古人的原文。'],
+  honest: strs(w.honest) ?? ['这一页的文字尚未备好。眼下几句是临时垫着的，都是本应用自己的话，与古人原文无涉。'],
 };
 
 // —— 八卦 ——
@@ -113,7 +113,7 @@ const noteWord = YI_WORDS.find((x) => /xiaoxi|消息/i.test(x.id));
  */
 export const XIAOXI_NOTE: string[] = isStr(YI.XIAOXI_NOTE)
   ? YI.XIAOXI_NOTE.split(/\n+/).map((x) => x.trim()).filter(Boolean)
-  : [noteWord ? `${noteWord.text}${noteWord.source ? `——${noteWord.source}` : ''}` : '十二消息卦：自「复」一阳初生，阳爻一爻一爻地长，到「乾」六爻皆阳；再自「姤」一阴初生，到「坤」六爻皆阴。古人用这十二卦记一日十二时辰、一年十二个月的寒暑往来。'];
+  : [noteWord ? `${noteWord.text}${noteWord.source ? `——${noteWord.source}` : ''}` : '十二消息卦：自「复」一阳初生，阳爻逐爻而长，至「乾」六爻皆阳；又自「姤」一阴初生，至「坤」六爻皆阴。古人以这十二卦，记一日十二时辰、一年十二月的寒暑往来。'];
 /** 先天八卦方位的原话与出处（有才用） */
 const xs = YI.XIANTIAN_SOURCE as { text?: unknown; source?: unknown } | undefined;
 export const XIANTIAN_SOURCE: { text: string; source: string } | null = xs && isStr(xs.text) ? { text: xs.text, source: isStr(xs.source) ? xs.source : '' } : null;

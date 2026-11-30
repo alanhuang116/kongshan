@@ -61,9 +61,9 @@ function till(k: Anlewo, F: Farm, g: BedGeo): Act {
     av.bow = lerp(0.42, 0.14, kk);
   };
   const ui = (extra: Record<string, unknown> = {}) => set({
-    title: '翻地', ...chain(null, '翻地'), hint: strikes === 0 ? '按住举锄，松手落下；举到朱色那一段再落，翻得深' : '',
+    title: '翻地', ...chain(null, '翻地'), hint: strikes === 0 ? '按住举锄，松手落下。举到朱处再松，翻得深' : '',
     hold: { id: 'hoe', label: '锄', v: power }, meter: { v: power, lo: 0.62, hi: 0.94, label: '力道' }, progress: total(),
-    keys: [{ key: '空格', label: '按住举锄，松开落锄' }], choices: [BYE], ...extra,
+    keys: [{ key: '空格', label: '按住举锄，松手落下' }], choices: [BYE], ...extra,
   });
   const spotNow = () => {
     const bb = b(), r = bb.op === 'till' ? Math.max(0, Mo.nextRow(bb)) : 0, f = bb.op === 'till' ? bb.rows[r] : 0, s = rowPoint(g, r, f);
@@ -126,7 +126,7 @@ function till(k: Anlewo, F: Farm, g: BedGeo): Act {
           if (done) {
             phase = 'done'; F.worked(`翻了${g.name}`);
             k.player.av.bow = 0.1;
-            set({ title: '翻地', ...chain(null, '下种'), text: `${g.name}翻好了，土是新的，起了垄。${k.season === 'winter' ? '' : '这一季能下的种：' + Mo.sowable(spec(g.id).kind, k.season).map((c) => CROPS[c].name).join('、') + '。'}`, progress: 1, done: true, choices: Mo.sowable(spec(g.id).kind, k.season).length ? [{ id: 'sow', label: '就下种', main: true }, BYE] : [BYE] });
+            set({ title: '翻地', ...chain(null, '下种'), text: `${g.name}翻好了，新土起了垄。${k.season === 'winter' ? '' : '这一季能种：' + Mo.sowable(spec(g.id).kind, k.season).map((c) => CROPS[c].name).join('、') + '。'}`, progress: 1, done: true, choices: Mo.sowable(spec(g.id).kind, k.season).length ? [{ id: 'sow', label: '就下种', main: true }, BYE] : [BYE] });
             return;
           }
           // 往前挪一步；这一垄翻完了，挪到下一垄的头上（掉过头来）
@@ -135,7 +135,7 @@ function till(k: Anlewo, F: Farm, g: BedGeo): Act {
           const s = rowPoint(g, row, bb.rows[row]);
           mv = walk(k, s.x, s.z, s.yaw);
           phase = 'step';
-          ui({ hint: q >= 1 ? '' : power > 0.94 ? '举过了头，早一点松手' : '举高些再落' });
+          ui({ hint: q >= 1 ? '' : power > 0.94 ? '举过了头，早些松手' : '再举高些' });
         }
       }
     },
@@ -168,9 +168,9 @@ function sowAct(k: Anlewo, F: Farm, g: BedGeo): Act {
     const list = seedsNow();
     const items = list.map((s) => ({ id: s.id, n: k.bag.count(s.id) }));
     if (!items.some((i) => i.n > 0)) { phase = 'none'; set({ title: '下种', ...chain(null, '下种'), text: `${TIPS.noSeed}这一季${g.name}能种${Mo.sowable(kind, k.season).map((c) => CROPS[c].name).join('、') || '的没有'}。`, choices: [BYE] }); return; }
-    set({ title: '下种', ...chain(Mo.sowable(kind, k.season)[0], '下种'), text: `种这一畦要用一升种子；行囊里有${list.filter((s) => k.bag.has(s.id)).map((s) => itemText(s.id, k.bag.count(s.id))).join('、')}。\n这一季能下：${Mo.sowable(kind, k.season).map((c) => `${CROPS[c].name}（${CROPS[c].note}）`).join('\n')}`, hint: '挑一样种子', items, choices: [BYE] });
+    set({ title: '下种', ...chain(Mo.sowable(kind, k.season)[0], '下种'), text: `种这一畦要一升种子，行囊里有${list.filter((s) => k.bag.has(s.id)).map((s) => itemText(s.id, k.bag.count(s.id))).join('、')}。\n这一季能种：${Mo.sowable(kind, k.season).map((c) => `${CROPS[c].name}（${CROPS[c].note}）`).join('\n')}`, hint: '挑一样种子', items, choices: [BYE] });
   };
-  const walkUi = () => set({ title: `种${cropName(crop)}`, ...chain(crop, '下种'), hint: casts === 0 ? '按住，一边走一边撒；松手停下' : '', hold: { id: 'sow', label: '撒', v: total() }, progress: total(), keys: [{ key: '空格', label: '按住撒种' }], choices: [BYE] });
+  const walkUi = () => set({ title: `种${cropName(crop)}`, ...chain(crop, '下种'), hint: casts === 0 ? '按住，边走边撒；松手便停' : '', hold: { id: 'sow', label: '撒', v: total() }, progress: total(), keys: [{ key: '空格', label: '按住撒种' }], choices: [BYE] });
   const startWalk = () => {
     const bb = b();
     Mo.begin(bb, 'sow');
@@ -250,7 +250,7 @@ function sowAct(k: Anlewo, F: Farm, g: BedGeo): Act {
     phase = 'done'; press.reset();
     k.player.stop(); k.player.av.reach('R', null); k.player.av.bow = 0;
     F.changed(g.id); F.worked(`种下${g.name}的${cropName(crop)}`);
-    set({ title: `种${cropName(crop)}`, ...chain(crop, '浇水'), text: `${g.name}种上了${cropName(crop)}。${crop ? CROPS[crop].note : ''}\n浇一遍水，出苗快些；睡一夜，或者再做几件活，苗就出来了。`, progress: 1, done: true, choices: [BYE] });
+    set({ title: `种${cropName(crop)}`, ...chain(crop, '浇水'), text: `${g.name}种下了${cropName(crop)}。${crop ? CROPS[crop].note : ''}\n浇一遍水，出苗快些。睡上一夜，或再做几件活，苗便出来了。`, progress: 1, done: true, choices: [BYE] });
   };
   spotNow();
   return act;
@@ -270,7 +270,7 @@ function waterAct(k: Anlewo, F: Farm, g: BedGeo): Act {
     movable(act, out.x, out.z, yaw, c.x + (g.x1 - g.x0) * 0.22, c.y + 1.3, c.z);
   };
   const meter = () => ({ v: clamp01(b().water / 1.1), lo: 0.64, hi: 0.93, label: '土墒' });
-  const ui = (extra: Record<string, unknown> = {}) => set({ title: '浇水', ...chain(b().crop, '浇水'), hint: pours === 0 ? `用行囊里的${qtyCn(k.bag.count('water'))}桶水：按住，一瓢一瓢地泼；表到朱色那一段就够了` : '', hold: { id: 'pour', label: '浇' }, meter: meter(), count: k.bag.count('water'), keys: [{ key: '空格', label: '按住浇' }], choices: [BYE], ...extra });
+  const ui = (extra: Record<string, unknown> = {}) => set({ title: '浇水', ...chain(b().crop, '浇水'), hint: pours === 0 ? `行囊里有${qtyCn(k.bag.count('water'))}桶水。按住，一瓢瓢泼去；表到朱处便够了` : '', hold: { id: 'pour', label: '浇' }, meter: meter(), count: k.bag.count('water'), keys: [{ key: '空格', label: '按住浇' }], choices: [BYE], ...extra });
   const act: FAct = {
     id: `farm:water:${g.id}`, name: '浇水', anchor: V(0, 0, 0), spot: { x: 0, z: 0, yaw: 0 }, radius: 4.5, state, noZoom: true,
     on() {
@@ -284,7 +284,7 @@ function waterAct(k: Anlewo, F: Farm, g: BedGeo): Act {
       press.reset(); pours = 0; t = 0;
       const c = bedCenter(g), v = view(c.clone().lerp(k.player.pos, 0.45), (CAM_SIDE[g.id] ?? PI) + 0.5, 5.6, 2.6, 0.4);
       cam.start(v.pos, v.look, 42, 1.5);
-      if (!k.bag.has('water')) { phase = 'none'; set({ title: '浇水', ...chain(b().crop, '浇水'), text: TIPS.noWater + (g.axis === 'x' ? '石桥西边的溪岸就能打。' : '菜畦往南，过了院前的坡就是溪。'), meter: meter(), choices: [BYE] }); return; }
+      if (!k.bag.has('water')) { phase = 'none'; set({ title: '浇水', ...chain(b().crop, '浇水'), text: TIPS.noWater + (g.axis === 'x' ? '石桥西边的溪岸便能打水。' : '菜畦往南，过了院前的坡便是溪。'), meter: meter(), choices: [BYE] }); return; }
       phase = 'pour';
       k.player.av.setHands('free');
       grip(k, undo, gourd, 'R');
@@ -317,7 +317,7 @@ function waterAct(k: Anlewo, F: Farm, g: BedGeo): Act {
           inPail -= 1 / 7;
           F.changed(g.id);
           put({ meter: meter() });
-          if (over) put({ hint: '浇多了，地里汪着水了' });
+          if (over) put({ hint: '浇多了，地里汪着水' });
           if (inPail <= 0.001) {
             k.bag.take('water', 1, { quiet: true });
             if (k.bag.has('water') && bb.water < 1) { inPail = 1; k.note('换一桶', 'farm'); }
@@ -336,7 +336,7 @@ function waterAct(k: Anlewo, F: Farm, g: BedGeo): Act {
     const bb = b(), ok = bb.water >= 0.64;
     k.player.av.reach('R', null); k.player.av.bow = 0;
     F.worked(`浇了${g.name}`);
-    set({ title: '浇水', ...chain(bb.crop, '锄草'), text: ok ? `${g.name}浇透了。${bb.water > 1.02 ? '浇得多了些，过一两天就渗下去了。' : ''}` : '水用完了，还没浇透。再去打一担来。', meter: meter(), done: ok, choices: [BYE] });
+    set({ title: '浇水', ...chain(bb.crop, '锄草'), text: ok ? `${g.name}浇透了。${bb.water > 1.02 ? '水多了些，过一两日便渗下去。' : ''}` : '水已用尽，尚未浇透，再去打一担来。', meter: meter(), done: ok, choices: [BYE] });
   };
   spotNow();
   return act;
@@ -354,7 +354,7 @@ function weedAct(k: Anlewo, F: Farm, g: BedGeo): Act {
   };
   const tags = () => weeds.map((w, i) => ({ id: `w${i}`, text: '草', x: w.x, y: w.y + 0.45, z: w.z, kind: w.alive ? (i === busy ? 'hot' : 'hot') : 'done', on: i === busy }));
   const left = () => weeds.filter((w) => w.alive).length;
-  const ui = () => set({ title: '锄草', ...chain(b().crop, '锄草'), hint: left() === weeds.length ? '点垄沟里的草，人走过去拔掉' : '', count: weeds.length - left(), total: weeds.length, tags: tags(), progress: 1 - left() / Math.max(1, weeds.length), choices: [BYE] });
+  const ui = () => set({ title: '锄草', ...chain(b().crop, '锄草'), hint: left() === weeds.length ? '点垄沟里的草，便走过去拔掉' : '', count: weeds.length - left(), total: weeds.length, tags: tags(), progress: 1 - left() / Math.max(1, weeds.length), choices: [BYE] });
   const pull = (i: number) => {
     const w = weeds[i];
     if (!w || !w.alive || busy >= 0) return;
@@ -421,7 +421,7 @@ function weedAct(k: Anlewo, F: Farm, g: BedGeo): Act {
         if (left() === 0) {
           phase = 'done';
           const bb = b(); Mo.weed(bb, 1); F.weedOverride.delete(g.id); F.changed(g.id); F.worked(`锄了${g.name}的草`);
-          set({ title: '锄草', ...chain(bb.crop, '锄草'), text: `草拔干净了。`, lines: [QUOTES.hoe.text], source: QUOTES.hoe.source, done: true, choices: [BYE] });
+          set({ title: '锄草', ...chain(bb.crop, '锄草'), text: `草都拔净了。`, lines: [QUOTES.hoe.text], source: QUOTES.hoe.source, done: true, choices: [BYE] });
           return;
         }
         ui();
@@ -452,10 +452,10 @@ function weedAct(k: Anlewo, F: Farm, g: BedGeo): Act {
 
 // ———————————————————————————— 收（割麦、掐穗、拔豆、摘菜） ————————————————————————————
 const REAP_KEY: Record<CropId, { hold: string; label: string; hint: string; cycle: number; step: number }> = {
-  wheat: { hold: 'cut', label: '割', hint: '按住，一镰一镰割过去；割下的铺在身后', cycle: 1.0, step: 0.62 },
-  millet: { hold: 'pick', label: '掐', hint: '按住，顺着垄一穗一穗地掐', cycle: 0.85, step: 0.55 },
-  bean: { hold: 'pull', label: '拔', hint: '按住，一棵一棵连秧拔起来', cycle: 1.05, step: 0.6 },
-  greens: { hold: 'pick', label: '摘', hint: '按住，一棵一棵地摘', cycle: 0.9, step: 0.5 },
+  wheat: { hold: 'cut', label: '割', hint: '按住，一镰一镰割去；割下的铺在身后', cycle: 1.0, step: 0.62 },
+  millet: { hold: 'pick', label: '掐', hint: '按住，顺垄一穗一穗掐去', cycle: 0.85, step: 0.55 },
+  bean: { hold: 'pull', label: '拔', hint: '按住，一棵棵连秧拔起', cycle: 1.05, step: 0.6 },
+  greens: { hold: 'pick', label: '摘', hint: '按住，一棵棵摘去', cycle: 0.9, step: 0.5 },
 };
 function reapAct(k: Anlewo, F: Farm, g: BedGeo, crop: CropId): Act {
   const { state, set, put, undo, restore } = base(k);
@@ -473,7 +473,7 @@ function reapAct(k: Anlewo, F: Farm, g: BedGeo, crop: CropId): Act {
   /** 先捆完还铺着的，再割没割的 */
   const firstWork = (bb: Mo.Bed) => { for (let i = 0; i < g.rows; i++) if (Mo.bindable(bb, i)) return i; return Mo.nextRow(bb); };
   const cutUi = () => set({ title: CROPS[crop].reap, ...chain(crop, CROPS[crop].reap), hint: strokes === 0 ? K.hint : '', hold: { id: K.hold, label: K.label, v: total() }, progress: total(), count: Mo.binds(crop) ? b().sheaves : got, keys: [{ key: '空格', label: `按住${K.label}` }], choices: [BYE] });
-  const bindUi = () => set({ title: '捆麦', ...chain(crop, '捆麦'), hint: b().sheaves === 0 ? '割下的够一捆了。按住，拢起来、拧一道腰捆上' : '', hold: { id: 'bind', label: '捆', v: 0 }, count: b().sheaves, progress: total(), keys: [{ key: '空格', label: '按住捆' }], choices: [BYE] });
+  const bindUi = () => set({ title: '捆麦', ...chain(crop, '捆麦'), hint: b().sheaves === 0 ? '割下的够一捆了。按住拢起，拧道草绳捆上' : '', hold: { id: 'bind', label: '捆', v: 0 }, count: b().sheaves, progress: total(), keys: [{ key: '空格', label: '按住捆' }], choices: [BYE] });
   /** 割麦的一镰：u 0…1。左手往前抓一把，右手的镰从右往左一带，割下来往身后一放 */
   const strokePose = (u: number) => {
     const av = k.player.av;
@@ -612,11 +612,11 @@ function reapAct(k: Anlewo, F: Farm, g: BedGeo, crop: CropId): Act {
     const q = crop === 'wheat' ? QUOTES.reap : crop === 'millet' ? QUOTES.harvest : crop === 'bean' ? QUOTES.autumn : QUOTES.ready;
     if (Mo.binds(crop)) {
       F.worked(`割了${g.name}的麦，捆了${bb.sheaves}捆`);
-      set({ title: '割麦', ...chain(crop, '挑'), text: `${g.name}的麦割完了，${bb.sheaves}捆立在地里。挑到晒场上去打。`, lines: [q.text], source: q.source, gloss: q.note, done: true, choices: [{ id: 'load', label: '挑起来', main: true }, BYE] });
+      set({ title: '割麦', ...chain(crop, '挑'), text: `${g.name}的麦割完了，${bb.sheaves}捆立在地里，挑到晒场去打。`, lines: [q.text], source: q.source, gloss: q.note, done: true, choices: [{ id: 'load', label: '挑起来', main: true }, BYE] });
     } else {
       F.worked(`${CROPS[crop].reap}，得${got}`);
       const ears = k.bag.count('milletEar');
-      set({ title: CROPS[crop].reap, ...chain(crop, crop === 'millet' ? '打谷' : CROPS[crop].reap), text: crop === 'millet' ? `谷穗掐完了，两筐沉甸甸的（${got}把），挑在肩上。\n${F.guide.tell('milletEar', ears)}` : `收完了，得${got}${item === 'bean' ? '升豆' : '把菜'}。`, lines: [q.text], source: q.source, done: true, choices: crop === 'millet' ? [{ id: 'go', label: '挑到场上', main: true }, BYE] : [BYE] });
+      set({ title: CROPS[crop].reap, ...chain(crop, crop === 'millet' ? '打谷' : CROPS[crop].reap), text: crop === 'millet' ? `谷穗掐完，两筐沉甸甸，共${got}把，挑在肩上。\n${F.guide.tell('milletEar', ears)}` : `收完了，得${got}${item === 'bean' ? '升豆' : '把菜'}。`, lines: [q.text], source: q.source, done: true, choices: crop === 'millet' ? [{ id: 'go', label: '挑到场上', main: true }, BYE] : [BYE] });
     }
   };
   spotNow();
@@ -660,7 +660,7 @@ function loadAct(k: Anlewo, F: Farm, g: BedGeo): Act {
       if (t >= 1.2 && t - dt < 1.2 + 1e-6) {
         F.worked();
         const all = k.bag.count('sheaf');
-        set({ title: '挑麦', ...chain('wheat', '打场'), text: `挑起来了：${what('sheaf', n)}${all > n ? `（肩上一共${what('sheaf', all)}）` : ''}。${b().sheaves > 0 || b().left ? '地里还剩一些，再来一趟。' : ''}\n${F.guide.tell('sheaf', all)}\n晒场在村里，两户人家中间那块夯平的地，井的北边。挑着担子走不快，也跑不动；挑累了，随处可以放下。`, done: true, choices: [{ id: 'go', label: '挑到场上', main: true }, BYE] });
+        set({ title: '挑麦', ...chain('wheat', '打场'), text: `担子上肩：${what('sheaf', n)}${all > n ? `，连先前的共有${what('sheaf', all)}了` : ''}。${b().sheaves > 0 || b().left ? '地里还剩些，再来一趟。' : ''}\n${F.guide.tell('sheaf', all)}\n晒场在村里井北，两户人家之间那块夯平的地。挑着担子走不快，也跑不动；累了，随处能放下。`, done: true, choices: [{ id: 'go', label: '挑到场上', main: true }, BYE] });
         t = 99;
       }
     },
@@ -688,7 +688,7 @@ function takeAct(k: Anlewo, F: Farm, g: BedGeo): Act {
       if (!l) { set({ title: '取回', text: '地头空了。', choices: [BYE] }); return; }
       const got = k.bag.add(l.item, l.n);
       F.worked();
-      set({ title: '取回', text: `地头放着一堆${NAME[l.item] ?? ''}，是邻家趁着天好替你收下的。收进行囊：${got}。改天谢谢人家。`, done: true, choices: [BYE] });
+      set({ title: '取回', text: `地头堆着${NAME[l.item] ?? ''}，是邻家趁天好替你收的。收进行囊${got}份，改日须谢过人家。`, done: true, choices: [BYE] });
     },
     exit() { spotNow(); },
     cmd(c) { if (c === 'done') k.exitAct(); },
@@ -733,13 +733,13 @@ function liftAct(k: Anlewo, F: Farm): Act {
       t = 99;
       av.setPose('stand', 0.8);
       const got = idx >= 0 ? F.guide.pickUp(idx) : null;
-      if (!got) { F.holdPole = false; set({ title: '挑起', text: k.bag.count('water') >= 2 ? '肩上已经挑着一担水了，再挑不下。' : '地上空了。', choices: [BYE] }); return; }
+      if (!got) { F.holdPole = false; set({ title: '挑起', text: k.bag.count('water') >= 2 ? '肩上已有一担水，再挑不动了。' : '地上空了。', choices: [BYE] }); return; }
       k.sfx('pole', { vel: 0.5 });
       F.worked();
       const all = k.bag.count(got.item), d = F.guide.plan(got.item), p = k.player.pos;
       const close = !!d && Math.hypot(d.tx - p.x, d.tz - p.z) < 7;
       const go = d ? { id: 'go', label: got.item === 'water' ? `挑去浇${d.name}` : close ? '就打场' : '挑到场上', main: true } : null;
-      set({ title: '挑起', text: `挑起来了：${what(got.item, all)}。\n${F.guide.tell(got.item, all)}`, done: true, choices: go ? [go, BYE] : [BYE] });
+      set({ title: '挑起', text: `担子上肩：${what(got.item, all)}。\n${F.guide.tell(got.item, all)}`, done: true, choices: go ? [go, BYE] : [BYE] });
     },
     cmd(c) {
       if (c === 'go') { k.exitAct(); setTimeout(() => F.guide.walkThere(), 120); }
@@ -762,7 +762,7 @@ function helpAct(k: Anlewo, F: Farm): Act {
     movable(act, s.x - 0.6, s.z, PI / 2, s.x + 1.5, PLOT_Y() + 1.6, s.z - 0.45);
   };
   const PLOT_Y = () => PLOT.y;
-  const ui = () => set({ title: '帮割', who: '王伯的麦', hint: strokes === 0 ? '按住，一镰一镰割过去' : '', hold: { id: 'cut', label: '割', v: round / ROUND }, progress: round / ROUND, keys: [{ key: '空格', label: '按住割' }], choices: [BYE] });
+  const ui = () => set({ title: '帮割', who: '王伯的麦', hint: strokes === 0 ? '按住，一镰一镰割去' : '', hold: { id: 'cut', label: '割', v: round / ROUND }, progress: round / ROUND, keys: [{ key: '空格', label: '按住割' }], choices: [BYE] });
   const act: FAct = {
     id: 'farm:help', name: '帮割', anchor: V(0, 0, 0), spot: { x: 0, z: 0, yaw: 0 }, radius: 4.5, state, noZoom: true,
     on() { const ok = k.season === 'summer' && k.atmos.night < 0.62 && k.atmos.w.rain < 0.5 && !!F.reapSpot(); if (ok && !k.act) spotNow(); return ok; },
@@ -804,7 +804,7 @@ function helpAct(k: Anlewo, F: Farm): Act {
           phase = 'done'; press.reset(); av.bow = 0; av.reach('L', null); av.reach('R', null);
           const gift = k.bag.add('wheat', 1, { quiet: true });
           F.worked('帮王伯割了一截麦');
-          set({ title: '帮割', who: '王伯', text: `「劳驾${callOf('farmer', folkOf(k).level('farmer'), k.persona?.sex)}了。」\n王伯直起腰，擦一把汗，从地头的口袋里抓了一把新麦塞给你。${gift ? '' : ''}`, lines: [QUOTES.rush.text], source: QUOTES.rush.source, done: true, choices: [{ id: 'more', label: '再割一截' }, BYE] });
+          set({ title: '帮割', who: '王伯', text: `「有劳${callOf('farmer', folkOf(k).level('farmer'), k.persona?.sex)}。」\n王伯直起腰，抹一把汗，从地头口袋里抓一把新麦塞给你。${gift ? '' : ''}`, lines: [QUOTES.rush.text], source: QUOTES.rush.source, done: true, choices: [{ id: 'more', label: '再割一截' }, BYE] });
           return;
         }
         const s = F.reapSpot(); if (s) mv = walk(k, s.x - 0.6, s.z, PI / 2);

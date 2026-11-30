@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { memo, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { PLACES } from '../world/site';
 import { GuaGlyph } from './Gua';
 import { branchOf, cn } from './calendar';
@@ -7,37 +7,79 @@ import { doAct, getKs, openSheet, setRun, setStick, SUN, toggleMenu } from './ks
 import { hasSheet } from './sheets/extra';
 import { patch, saved, ui, useStore, type Sheet } from './store';
 import { XIAOXI, YUE } from './texts';
+import { useNoGesture } from './touch';
 
 const coarse = () => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 
 /**
  * 画面上的标记：近处可以做的事，各是一枚小小的签，签下一根细线指着那样东西。位置每帧直接写到元素上（不经过 React）。
  * 走近了的那一枚添一点朱砂，并写上怎么做（按 E / 轻点）；点哪一枚，人就走过去做。
- * 签多了互相压着时，只留近的那一枚；也不压在右上那一条、简册、摇杆、「疾」、做事的印与走法的提示底下。
+ * 签多了互相压着时（同一处有好几件事：碓房的「舂米」与「柱子」、牛棚的「骑牛」与「添草」）：远的那枚贴着挡它的那枚往上挪，
+ * 签下那根线跟着拉长，仍指着那样东西（线可以从别的签旁边过）；挪得太高还放不下的，才只留近的那一枚。
+ * 也不压在右上那一条、简册、摇杆、「疾」、做事的印与走法的提示底下。
+ * 一枚键只有签那一块（高四十四像素，手指点得准），签下的线不接点击——叠着的几枚各点各的。
  * 走近了的那件事若不在画面里（在身后、或被挡着），下面另出一枚签。
  */
 const KEEP_CLEAR = '.corner-bar, .menu, .stick, .run-key, .act-key, .walk-hint:not(.is-gone), .notes .note, .sky-card, .carry:not(.is-hidden) .carry-hint, .tg-key, .tg-panel';
+/** 签底离那一点多高（线长）；压着了至多往上挪多少、与下面那枚隔开多少；一枚键在签底上下各占多少（合起来四十四） */
+const STEM = 14, LIFT = 124, APART = 2, KEY_UP = 35, KEY_DOWN = 9;
+/** 一枚签：它的元素（stem 是签下的线与那一点，line 是线），与上一回写下去的样子（变了才写） */
+interface Mk { el: HTMLElement; stem: HTMLElement | null; line: HTMLElement | null; id: string; w: number; on: boolean; near: boolean; op: string; tf: string; st: string; sh: string }
+
+/** 签的清单只在事的清单变了时才重排（走近、走开一件事不重排这八十来枚） */
+const MarkerList = memo(function MarkerList({ list, touch }: { list: Array<{ id: string; label: string }>; touch: boolean }) {
+  return (
+    <>
+      {list.map((m) => (
+        <button key={m.id} data-id={m.id} className="mk" onClick={() => doAct(m.id)} data-testid={`mk-${m.id}`} tabIndex={-1}>
+          <span className="mk-tag"><i aria-hidden /><span>{m.label}</span><em>{touch ? '轻点' : '按 E'}</em></span>
+          <b className="mk-stem" aria-hidden><i /></b>
+        </button>
+      ))}
+    </>
+  );
+});
+
 function Markers({ touch }: { touch: boolean }) {
   const box = useRef<HTMLDivElement>(null), prompt = useRef<HTMLButtonElement>(null);
   const [list, setList] = useState<Array<{ id: string; label: string }>>([]);
   const near = useStore(ui, (s) => s.near);
+  // 这一段每帧都跑。手机上最费的是一枚枚去读写样式、写了又读（逼着浏览器当场重排），所以：
+  //   读（屏宽、界面占着的地方、签的宽）一律在写之前、隔一阵才读一回；写只写变了的；看不见的签不碰，也不占一层（见 hud.css 的 .mk.is-on）
   useEffect(() => {
-    let raf = 0, sig = '', frame = 0;
-    const widths = new Map<string, number>();
-    const order: number[] = [], placed: Array<[number, number, number, number]> = [];
-    let clear: Array<[number, number, number, number]> = [];
-    const hide = (c: HTMLElement) => { if (c.style.opacity !== '0') { c.style.opacity = '0'; c.style.pointerEvents = 'none'; } };
+    let raf = 0, sig = '', frame = 0, W = innerWidth;
+    let mks: Mk[] = [];
+    // 已经摆下的键（连着界面上占着的地方）：[左, 右, 上, 下]
+    type Box = [number, number, number, number];
+    const order: number[] = [], keys: Box[] = [];
+    let clear: Box[] = [];
+    const over = (a: Box[], x0: number, x1: number, y0: number, y1: number): Box | null => { for (const p of a) if (x0 < p[1] && x1 > p[0] && y0 < p[3] && y1 > p[2]) return p; return null; };
+    let promptOn = false, fresh = false;
+    const hide = (m: Mk) => { if (m.on) { m.on = false; m.op = '0'; m.el.style.opacity = '0'; m.el.classList.remove('is-on'); } };
+    // 屏变了尺寸：下一帧重新量；字体到了：签的宽重新量
+    const again = () => { frame = 0; }, refont = () => { fresh = true; };
+    window.addEventListener('resize', again);
+    document.fonts?.addEventListener?.('loadingdone', refont);
     const loop = () => {
       raf = requestAnimationFrame(loop);
       const k = getKs(), el = box.current;
       if (!k || !el) return;
       const ms = k.markers;
-      // 事的清单变了（世界后来又添了几件）：重排一遍，下一帧再摆
+      // 事的清单变了（世界后来又添了几件）：重排一遍，排好了再摆
       const s = `${ms.length}:${ms[0]?.id ?? ''}:${ms[ms.length - 1]?.id ?? ''}`;
-      if (s !== sig) { sig = s; widths.clear(); setList(ms.map((m) => ({ id: m.id, label: m.label }))); return; }
-      const kids = el.children;
-      // 界面上的几样东西占着的地方（隔几帧量一次）
-      if (frame++ % 15 === 0) {
+      if (s !== sig) { sig = s; mks = []; setList(ms.map((m) => ({ id: m.id, label: m.label }))); return; }
+      // —— 先读 ——
+      if (mks.length !== ms.length) {
+        const kids = [...el.children] as HTMLElement[];
+        if (kids.length !== ms.length) return;
+        mks = kids.map((c) => ({ el: c, stem: c.lastElementChild as HTMLElement | null, line: (c.lastElementChild?.firstElementChild ?? null) as HTMLElement | null, id: c.dataset.id ?? '', w: 0, on: false, near: false, op: '0', tf: '', st: '', sh: '' }));
+        fresh = true;
+      }
+      // 走近了的那一枚放大着，量出来不是平常的宽：先不量，等它走开再说
+      if (fresh) { fresh = mks.some((m) => m.near); for (const m of mks) if (!m.near) m.w = m.el.offsetWidth || 60; }
+      if (frame++ % 20 === 0) {
+        W = innerWidth;
+        // 界面上的几样东西占着的地方
         clear = [];
         for (const n of document.querySelectorAll<HTMLElement>(KEEP_CLEAR)) {
           const r = n.getBoundingClientRect();
@@ -45,51 +87,60 @@ function Markers({ touch }: { touch: boolean }) {
           clear.push([r.left - 6, r.right + 6, r.top - 6, r.bottom + 6]);
         }
       }
+      // —— 再写 ——
       // 抬着头看天的时候（往上拖过了平时的最低处）：画里的小签、下面那一枚都不出，天上干干净净
       const up = k.nav.pitch < -0.3;
-      // 先摆走近了的那一枚，再由近及远；与已经摆下的压着了就不出
+      // 先摆走近了的那一枚，再由近及远；与已经摆下的压着了就往上挪，挪不开就不出
       order.length = 0;
-      for (let i = 0; i < kids.length && i < ms.length; i++) { if (!up && ms[i].visible && ms[i].id === (kids[i] as HTMLElement).dataset.id) order.push(i); else hide(kids[i] as HTMLElement); }
+      for (let i = 0; i < mks.length; i++) { if (!up && ms[i].visible && ms[i].id === mks[i].id) order.push(i); else hide(mks[i]); }
       order.sort((a, b) => (ms[a].near ? -1 : ms[b].near ? 1 : ms[a].dist - ms[b].dist));
-      placed.length = 0;
-      for (const c of clear) placed.push(c);
+      keys.length = 0;
+      for (const c of clear) keys.push(c);
       let nearSeen = false;
       for (const i of order) {
-        const m = ms[i], c = kids[i] as HTMLElement;
-        let w = widths.get(m.id);
-        if (!w) { w = c.offsetWidth || 60; widths.set(m.id, w); }
+        const m = ms[i], c = mks[i];
+        const w = c.w || 60;
         // 贴着屏边的：签往里挪，不让屏边裁掉半个字；签下那根线仍指着那样东西
-        const ww = m.near ? w + 46 : w, half = ww / 2 + 8, cx = Math.max(half, Math.min(innerWidth - half, m.x));
-        const x0 = cx - ww / 2 - 6, x1 = cx + ww / 2 + 6, y0 = m.y - 52, y1 = m.y + 4;
-        let hit = false;
-        for (const p of placed) if (x0 < p[1] && x1 > p[0] && y0 < p[3] && y1 > p[2]) { hit = true; break; }
+        const ww = m.near ? w + 46 : w, half = ww / 2 + 8, cx = Math.max(half, Math.min(W - half, m.x));
+        const x0 = cx - ww / 2 - 6, x1 = cx + ww / 2 + 6;
+        // 先照着那一点摆；键压着了别的键（或界面上的东西），就挪到它上头，再看上头还压不压着
+        let by = m.y - STEM, hit = over(clear, m.x - 6, m.x + 6, m.y - 6, m.y + 4);
+        for (let n = 0; !hit && n < 5; n++) {
+          const p = over(keys, x0, x1, by - KEY_UP, by + KEY_DOWN);
+          if (!p) break;
+          by = p[2] - KEY_DOWN - APART;
+          if (n === 4 || m.y - STEM - by > LIFT || by - KEY_UP < 6) hit = p;
+        }
+        // 挪得太高了、那一点压在界面底下：不出
         if (hit) { hide(c); continue; }
-        placed.push([x0, x1, y0, y1]);
+        const lift = m.y - STEM - by;
+        keys.push([x0, x1, by - KEY_UP, by + KEY_DOWN]);
         if (m.near) nearSeen = true;
+        const st = c.el.style;
+        const tf = `translate3d(${cx.toFixed(1)}px, ${(by + KEY_DOWN).toFixed(1)}px, 0) translate(-50%, -100%)`;
+        if (c.tf !== tf) { c.tf = tf; st.transform = tf; }
         // 远的淡一些；走近了的那个是实的
-        c.style.opacity = m.near ? '1' : Math.max(0.56, Math.min(0.9, 1.25 - m.dist / 18)).toFixed(2);
-        c.style.pointerEvents = 'auto';
-        c.style.transform = `translate3d(${cx.toFixed(1)}px, ${m.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
-        const stem = c.lastElementChild as HTMLElement | null, dx = Math.max(-ww / 2 + 8, Math.min(ww / 2 - 8, m.x - cx));
-        if (stem) { const t = Math.abs(dx) > 0.5 ? `translateX(${dx.toFixed(1)}px)` : ''; if (stem.style.transform !== t) stem.style.transform = t; }
-        if (c.classList.contains('is-near') !== m.near) c.classList.toggle('is-near', m.near);
+        const op = m.near ? '1' : (Math.round(Math.max(0.56, Math.min(0.9, 1.25 - m.dist / 18)) * 20) / 20).toFixed(2);
+        if (c.op !== op) { c.op = op; st.opacity = op; }
+        if (!c.on) { c.on = true; c.el.classList.add('is-on'); }
+        if (c.near !== m.near) { c.near = m.near; c.el.classList.toggle('is-near', m.near); }
+        if (c.stem && c.line) {
+          // 那一点始终在那样东西上；往上挪了多少，线就往上拉长多少（用缩放，不改高度——改高度每帧都要重排一回）
+          const dx = Math.max(-ww / 2 + 8, Math.min(ww / 2 - 8, m.x - cx));
+          const t = Math.abs(dx) > 0.5 || lift > 0.5 ? `translate(${dx.toFixed(1)}px, ${lift.toFixed(1)}px)` : '', tall = lift > 0.5 ? `scaleY(${((lift + STEM) / STEM).toFixed(3)})` : '';
+          if (c.st !== t) { c.st = t; c.stem.style.transform = t; }
+          if (c.sh !== tall) { c.sh = tall; c.line.style.transform = tall; }
+        }
       }
-      const pr = prompt.current;
-      if (pr) { const on = !nearSeen && !!k.near && !up; if (pr.classList.contains('is-on') !== on) pr.classList.toggle('is-on', on); }
+      const pr = prompt.current, on = !nearSeen && !!k.near && !up;
+      if (pr && promptOn !== on) { promptOn = on; pr.classList.toggle('is-on', on); }
     };
     raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', again); document.fonts?.removeEventListener?.('loadingdone', refont); };
   }, []);
   return (
     <>
-      <div className="markers" ref={box}>
-        {list.map((m) => (
-          <button key={m.id} data-id={m.id} className="mk" onClick={() => doAct(m.id)} data-testid={`mk-${m.id}`} tabIndex={-1}>
-            <span className="mk-tag"><i aria-hidden /><span>{m.label}</span><em>{touch ? '轻点' : '按 E'}</em></span>
-            <b className="mk-stem" aria-hidden />
-          </button>
-        ))}
-      </div>
+      <div className="markers" ref={box}><MarkerList list={list} touch={touch} /></div>
       <button className="prompt" ref={prompt} onClick={() => doAct()} data-testid="use" data-thing={near?.id ?? ''} tabIndex={near ? 0 : -1}>
         <span className="mk-tag"><i aria-hidden /><span>{near?.label ?? ''}</span><em>{touch ? '轻点' : '按 E'}</em></span>
       </button>
@@ -100,6 +151,7 @@ function Markers({ touch }: { touch: boolean }) {
 /** 摇杆（触屏）：左下一圈下凹的底座，里面一枚凸起的钮；按住往哪边推，人就往哪边走；推到头是快走。 */
 function Stick() {
   const base = useRef<HTMLDivElement>(null), knob = useRef<HTMLElement>(null);
+  useNoGesture(base);
   const id = useRef<number | null>(null);
   const set = (e: React.PointerEvent | null) => {
     const b = base.current, kn = knob.current;

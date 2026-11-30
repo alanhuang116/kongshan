@@ -46,7 +46,7 @@ function take(k: Anlewo): Act {
     up = null; gi = -1; left = false;
     k.nav.setPose(look(0.5), 1.4);
     k.player.av.lookAt(new THREE.Vector3(k.player.pos.x, k.player.pos.y + 6, k.player.pos.z).addScaledVector(new THREE.Vector3(Math.sin(k.player.yaw), 0, Math.cos(k.player.yaw)), 4));
-    set({ kind: 'mark', title: '取一象', said: YANG_FU ? `「${YANG_FU.text}」——${YANG_FU.source}` : undefined, text: '先仰观：上头是什么？挑一样做上卦。', tri: { step: 'upper' }, choices: [{ id: 'done', label: '罢' }] });
+    set({ kind: 'mark', title: '取一象', said: YANG_FU ? `「${YANG_FU.text}」——${YANG_FU.source}` : undefined, text: '先仰观。上头有什么？挑一样做上卦。', tri: { step: 'upper' }, choices: [{ id: 'done', label: '罢' }] });
   };
   return {
     id: 'mark', name: '取一象',
@@ -64,7 +64,7 @@ function take(k: Anlewo): Act {
           const U = TRIGRAMS.find((t) => t.id === arg)!;
           k.nav.setPose(look(-0.42), 1.4);
           k.player.av.lookAt(new THREE.Vector3(k.player.pos.x, k.player.pos.y, k.player.pos.z).addScaledVector(new THREE.Vector3(Math.sin(k.player.yaw), 0, Math.cos(k.player.yaw)), 2.2));
-          set({ kind: 'mark', title: '取一象', said: `上卦取了${U.image}（${U.name}）`, text: '再俯察：眼前、脚下是什么？挑一样做下卦。', tri: { step: 'lower', on: arg }, choices: [{ id: 'redo', label: '重取上卦' }, { id: 'done', label: '罢' }] });
+          set({ kind: 'mark', title: '取一象', said: `上卦取了${U.image}（${U.name}）`, text: '再俯察。眼前脚下有什么？挑一样做下卦。', tri: { step: 'lower', on: arg }, choices: [{ id: 'redo', label: '重取上卦' }, { id: 'done', label: '罢' }] });
           k.sfx('tick', { vel: 0.3 });
         } else {
           gi = guaOf(up, arg);
@@ -82,7 +82,7 @@ function take(k: Anlewo): Act {
         k.sfx('lantern', { vel: 0.35 });
         set({
           kind: 'mark', title: '取一象', gua: g.name,
-          text: `灯留在这里了。${r.net ? '同游的人路过都看得见，' : '眼下只有你自己看得见（没有连上同游），'}三日后自己熄。${r.dropped ? `一人至多留${['', '一', '两', '三'][MAX_MINE]}盏，最早那一盏收回了。` : ''}`,
+          text: `灯留在这里了。${r.net ? '同游的人路过都看得见，' : '没有连上同游，眼下只有你看得见，'}三日后自己熄灭。${r.dropped ? `一人至多留${['', '一', '两', '三'][MAX_MINE]}盏，最早那盏已收回。` : ''}`,
           choices: [{ id: 'done', label: '毕' }], done: true,
         });
       } else if (c === 'done') k.exitAct();
@@ -103,7 +103,7 @@ function view(k: Anlewo, slot: number): Act {
     cur = m;
     const g = GUA[m.g];
     set({
-      kind: 'mark', title: '路标', who: `${m.who}${m.mine ? '（你）' : ''}留的一盏灯`, text: `${whenText(m)}　${ageText(m.left)}${m.local && m.mine ? '\n只在你这里看得见（那时没有连上同游）' : ''}`,
+      kind: 'mark', title: '路标', who: `${m.who}${m.mine ? '（你）' : ''}留的一盏灯`, text: `${whenText(m)}　${ageText(m.left)}${m.local && m.mine ? '\n那时没有连上同游，只有你看得见' : ''}`,
       gua: g?.name, choices: [...(m.mine ? [{ id: 'unmark', label: '收回' }] : []), ...(cl && cl.items.length > 1 ? [{ id: 'list', label: '看别的几盏' }] : []), { id: 'done', label: '毕' }],
     });
   };
@@ -127,7 +127,7 @@ function view(k: Anlewo, slot: number): Act {
     exit() { k.player.av.lookAt(null); k.player.av.bow = 0; },
     update() {
       // 没走开时，这一盏的位置挪了（别人收回了）：看着的那一盏没了就说一声、收起
-      if (cur && !M.list.some((m) => m.key === cur!.key)) { cur = null; set({ kind: 'mark', title: '路标', text: '这一盏灯已经熄了。', choices: [{ id: 'done', label: '毕' }] }); }
+      if (cur && !M.list.some((m) => m.key === cur!.key)) { cur = null; set({ kind: 'mark', title: '路标', text: '这盏灯已经熄了。', choices: [{ id: 'done', label: '毕' }] }); }
     },
     cmd(c) {
       if (/^m\d+$/.test(c) && cl) { const m = cl.items[Number(c.slice(1))]; if (m) card(m); }

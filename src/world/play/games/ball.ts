@@ -3,7 +3,9 @@
  *   飞起来按「重力 + 与速度成正比的风阻」算，写成解析式（不一步步积），某一刻在哪一算就是——两边拿同一份出脚时的位置、速度，算出来一样。
  *   出脚：给出脚的那一点、要落到的那一点（接的人的脚背那么高）、飞到多高，解出出脚的速度（kick）；速度按百分之一米每秒取整（发出去的就是这几个整数），
  *   两边都用取整以后的那一份算，接的人那边看见的弧与踢的人那边一样。
- *   接：鞠落到脚背那么高的那一刻（hitTime）前后有一小段「正好」，早了晚了都踢不着——时机越准，下一脚越稳、越准。
+ *   接：脚总在鞠落到脚背那么高的那一刻（hitTime）碰上它。抡一脚要工夫，所以得在那之前起脚：按「踢」按在「正好」那一段里，
+ *   人就照着剩下的工夫抡过去——时机越准，这一脚越稳、越准；早了晚了都踢个空。「正好」那一段从头到尾一样宽，表也总是一样地走（见 LEAD、WIN、SPAN）。
+ *   连踢得越久，传过来的鞠越低、越快（passApex）：难在鞠上，看得见。
  * 坐标与世界一样：+x 东、+y 上、+z 南，米、秒。
  */
 
@@ -12,8 +14,11 @@ export const G = 9.8;
 export const DRAG = 0.16;
 /** 鞠的半径（宋鞠约七寸见方的一团，按 0.11 米） */
 export const R = 0.11;
-/** 接鞠时脚背那么高（鞠心离地） */
-export const TOUCH_Y = 0.42;
+/** 碰上脚背的那一刻鞠心离地多高（脚背托在鞠底下，离地两三寸）；鞠在身前多远（米，成年人） */
+export const TOUCH_Y = 0.34;
+export const REACH = 0.612;
+/** 别的身量（1 是成年人）：身子小了、鞠还是那么大，不能照比例凑那么近——孩子（0.74）约半米多一点，鞠才不挤着衣 */
+export const reachOf = (scale: number) => REACH * scale + 0.385 * (1 - scale);
 
 export type V3 = [number, number, number];
 /** 一脚出去以后的鞠：从 p 以速度 v 起飞（t = 0 是出脚的那一刻） */
@@ -73,16 +78,26 @@ export function kick(from: V3, to: V3, apex: number): Flight {
   return { p: [q100(from[0]), q100(from[1]), q100(from[2])], v: [q100(ux * vh), q100(vy), q100(uz * vh)] };
 }
 
-/** 这一脚的「正好」有多宽（秒，前后各这么多）：连踢得越久越窄 */
-export const touchWindow = (rally: number) => Math.max(0.085, 0.2 - 0.0035 * rally);
 /**
- * 接得怎样：dt 是按下的那一刻减去鞠落到脚背的那一刻（秒）。返回 0…1（1 最准），踢不着给 −1。
+ * 什么时候按「踢」（秒，都从「鞠碰上脚背」往前数）：离碰上还有 LEAD 秒时最准，前后各 WIN 秒都算——表上「正好」标的就是这一段，不论踢了多少脚都一样。
+ * 眼睛看见、手指按下总要慢一点点：表上针看着还在段里时按的都得算，所以两头各多让一点（EARLY、LATE）。
  */
-export function judge(dt: number, rally: number): number {
-  const w = touchWindow(rally);
-  if (Math.abs(dt) > w) return -1;
-  return 1 - Math.abs(dt) / w;
+export const LEAD = 0.26, WIN = 0.15, EARLY = 0.04, LATE = 0.07;
+/** 表：针在碰上之前 SPAN 秒从头走起，匀着走，走到头就是碰上的那一刻；碰过了在 BACK 秒里退回头上，等下一个 */
+export const SPAN = 0.9, BACK = 0.17;
+/** 离碰上还有 left 秒时针在哪（0 头上 … 1 尾上）；「正好」那一段的两头 */
+export const needleAt = (left: number) => Math.max(0, Math.min(1, 1 - left / SPAN));
+export const ZONE: readonly [number, number] = [needleAt(LEAD + WIN), needleAt(LEAD - WIN)];
+/** 按得怎样：left 是按下时离碰上还有几秒。返回 0…1（1 最准；在边上让出来的那一点里是最小的 0.08），踢不着给 −1 */
+export function judge(left: number): number {
+  const d = left - LEAD;
+  if (d > WIN + EARLY || d < -(WIN + LATE)) return -1;
+  return Math.max(0.08, 1 - Math.abs(d) / WIN);
 }
+
+/** 颠起来多高、传过去最高多高（离地，米）：颠总是一人多高；传的越踢越低、越快（四十脚以后不再变）。r 是 0…1 的骰子 */
+export const jugApex = (r: number) => TOUCH_Y + 1.52 + 0.28 * r;
+export const passApex = (rally: number, r: number) => 3.05 - 0.85 * Math.min(1, rally / 40) + 0.45 * r;
 
 /**
  * 落地以后弹几下、滚一滚（只是画；从落地那一刻的位置、速度起）。返回 t 秒后的位置；这一程走完了 done 为真。

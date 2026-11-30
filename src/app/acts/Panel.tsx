@@ -24,10 +24,15 @@ export type { Choice } from './state';
  * 收紧的面板（compact：观星时；state.compact 为真时也是）：贴底一条，把天让出来——
  *   最上一行小字是提示（hint 挪进来，不另出一块板），话最多两行（点「全文」展开，白话 gloss 也在展开里），出处跟在下面一行；
  *   签排成一行（不排成一列；放不下就在这一行里横着滚），「做完了」是这一行末尾的字。点着星时没有签，就只有话。
+ *
+ * 只有几枚键的面板（bare：触屏上边走边做的事，面板里没有话时）：不出大板——画要看得见——几枚键窄窄地排在一起，放不下就折行。
  */
 type State = Record<string, unknown>;
 /** 有没有要用面板来放的东西。只有一枚「罢」的不算——那一枚落到右下角去，免得为它单出一块板 */
 export const hasPanel = (st: State) => !!(str(st.text) || strList(st.lines).length || guaOf(st.gua) || itemsOf(st.items).length || triOf(st.tri) || choicesOf(st.choices).some((c) => !EXITS.has(c.id)));
+/** 面板里只有几枚签：没有话、诗、卦，也没有要挑的东西 */
+export const onlyKeys = (st: State) => hasPanel(st) && !(str(st.text) || strList(st.lines).length || guaOf(st.gua) || itemsOf(st.items).length || triOf(st.tri)
+  || str(st.who) || str(st.said) || str(st.source) || str(st.gloss) || (num(st.progress) ?? 1) < 1);
 const hanOf = (lines: string[]) => lines.map((l) => [...l].filter((c) => /\p{Script=Han}/u.test(c)).join('')).join('/');
 
 /** 一枚签：主操作（底座里的墨键）、寻常的凸键、或一行里的一项 */
@@ -124,11 +129,12 @@ function Compact({ st, lead }: { st: State; lead: string | null }) {
   );
 }
 
-export default function Panel({ st, compact, lead }: { st: State; /** 收紧的面板（观星） */ compact?: boolean; /** 收紧时挪进来的提示 */ lead?: string | null }) {
+export default function Panel({ st, compact, lead, bare }: { st: State; /** 收紧的面板（观星） */ compact?: boolean; /** 收紧时挪进来的提示 */ lead?: string | null; /** 只有几枚键：不出大板 */ bare?: boolean }) {
   const verse = strList(st.lines), text = str(st.text), source = str(st.source), gloss = str(st.gloss), who = str(st.who), said = str(st.said), gua = guaOf(st.gua), cs = choicesOf(st.choices), p = num(st.progress);
   const items = itemsOf(st.items);
   const brush = useBrush(verse.join(''));
   if (compact) return <Compact st={st} lead={lead ?? null} />;
+  if (bare) return <section className="panel is-bare" data-testid="act-panel"><div className="panel-foot"><Choices cs={cs} hint={!!str(st.hint)} picking={false} row /></div></section>;
   // 五言、七言这样的短句竖着写（自右而左）；带空格的、长的就一行一行横排
   const tall = verse.length > 0 && verse.length <= 10 && verse.every((l) => [...l].length <= 9 && !/\s/.test(l.trim()));
   const size = verse.length <= 4 ? 'l' : verse.length <= 6 ? 'm' : verse.length <= 8 ? 's' : 'xs';

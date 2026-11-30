@@ -35,7 +35,7 @@ registerBoard({
   key: 'sit', name: '打坐', order: 2, fmt: fmtSit,
   // 村里人：行脚僧最能坐；邵先生的读书朋友、药农、塾师；孩子坐不住
   folk: [['了然', sitScore(4, 300)], ['郑先生', sitScore(3, 90)], ['孟老', sitScore(2, 60)], ['赵先生', sitScore(1, 120)], ['石头', sitScore(0, 30)]],
-  note: '溪边石上静坐：记最深的一回——到了第几境、在那一境里坐了多久',
+  note: '溪边石上静坐，记最深的一回，到了第几境，在那一境里坐了多久',
 });
 
 function makeProps(k: Anlewo, gy: number) {
@@ -90,7 +90,7 @@ export function create(k: Anlewo): Act | null {
   let stir = false, hintT = 0, mins = 0, gained = 0, phase: 'sit' | 'end' = 'sit', lastTier = -2;
   const vision = new SitVision(k, cam, {
     tier: (i) => { if (noteTier(k, i)) gained += addXiu(k, 'tier', 3); },
-    rise: () => { show('动了一下，慢慢出来了。再静下来，又从头深下去'); },
+    rise: () => { show('一动，便出来了。再静下来，又从头深下去'); },
   });
   const capNow = () => tierCap(xiuOf(k).level.i);
   // 给调试与自动测试看（静了几秒、在哪一境）
@@ -130,7 +130,7 @@ export function create(k: Anlewo): Act | null {
       av.setHands('lap', 0.8); av.lookAt(null);
       k.nav.setPose({ ...cam(-1), yaw: 14, up: 8, down: 8 }, 1.8);
       vision.begin(capNow());
-      show('不动，便渐渐入静；动一动、点一下，就慢慢出来');
+      show('不动，便渐渐入静；动一动、点一点，便出来了');
     },
     exit() {
       try { if (phase === 'sit') finish(); } finally { vision.end(); }
@@ -154,7 +154,7 @@ export function create(k: Anlewo): Act | null {
           if (vision.tier >= 0) show(TIERS[vision.tier].note);
           else if (was >= 0) show();
           // 到了够得着的最深一境：说一声再往深处要等修为
-          if (vision.tier >= 0 && vision.tier === vision.cap && vision.cap < TIERS.length - 1) window.setTimeout(() => { if (k.act === act && phase === 'sit' && vision.tier === vision.cap) show(`再往深处，要等修为到了「${nextLevelName(vision.cap)}」`); }, 9000);
+          if (vision.tier >= 0 && vision.tier === vision.cap && vision.cap < TIERS.length - 1) window.setTimeout(() => { if (k.act === act && phase === 'sit' && vision.tier === vision.cap) show(`再往深处，须等修为到了「${nextLevelName(vision.cap)}」`); }, 9000);
         }
       } catch (e) {
         // 出了错：天象先收回来，再起身

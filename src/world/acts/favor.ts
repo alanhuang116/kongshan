@@ -421,7 +421,7 @@ export class FolkBook {
     for (const d of FAVORS) {
       const s = this.m.f[d.id]?.s, g = d.goal;
       if (s !== 'on' && s !== 'half') continue;
-      if (this.handable(d, id)) { out.push({ id: `fv:${d.id}:hand`, label: this.say(d.hand ?? '东西带来了', id), main: true }); continue; }
+      if (this.handable(d, id)) { out.push({ id: `fv:${d.id}:hand`, label: this.say(d.hand ?? '给你带来了', id), main: true }); continue; }
       if (g.kind === 'fetch' && g.at === id && s === 'on' && !this.k.bag.has(g.item, g.n)) out.push({ id: `fv:${d.id}:fetch`, label: this.say(g.ask, id), main: true });
       else if (g.kind === 'tell' && g.to === id && s === 'on') out.push({ id: `fv:${d.id}:tell`, label: this.say(g.ask, id), main: true });
       else if ((g.kind === 'act' || g.kind === 'tell' || g.kind === 'hen') && d.from === id && s === 'half') out.push({ id: `fv:${d.id}:report`, label: this.say(g.report, id), main: true });
@@ -458,7 +458,7 @@ export class FolkBook {
       }
       if (g.kind === 'hen') {
         const H = hens();
-        if (!H) return { said: say(d.yes ?? '好，我去'), text: say('……咦，它自己回来了。不劳{你}了。') };
+        if (!H) return { said: say(d.yes ?? '好，我去'), text: say('咦，它自己回来了！不劳{你}跑一趟了。') };
         try { if (H.lost.state !== 'wander') H.stray(); } catch (e) { console.warn('鸡没走散成', e); }
       }
       this.m.f[fid] = { s: 'on', d: this.day };
@@ -473,7 +473,7 @@ export class FolkBook {
     }
     if (what === 'hand') return this.hand(d);
     if (what === 'fetch' && g.kind === 'fetch') {
-      if (this.receive(g.item, g.n) <= 0) return { said: say(g.ask), text: say('{你}手上满了，腾出空再来拿。') };
+      if (this.receive(g.item, g.n) <= 0) return { said: say(g.ask), text: say('{你}拿不下了，放下些再来。') };
       this.m.f[fid] = { s: 'half', d: this.day }; this.addV(id, 1); this.save();
       if (d.note.half) k.note(fill(d.note.half), 'favor');
       return { said: say(g.ask), text: say(g.reply) };
@@ -491,7 +491,7 @@ export class FolkBook {
     if (what === 'where') {
       if (g.kind === 'hen') {
         const H = hens();
-        return { said: d.from === id ? '鸡平常爱往哪儿钻？' : '可见着一只芦花鸡？', text: H && H.lost.state === 'wander' ? henText(H.lost.pos.x, H.lost.pos.z, d.from === id, this.you(id)) : '没瞧见。兴许已经回去了。' };
+        return { said: d.from === id ? '鸡平常爱往哪儿钻？' : '可见着一只芦花鸡？', text: H && H.lost.state === 'wander' ? henText(H.lost.pos.x, H.lost.pos.z, d.from === id, this.you(id)) : '没瞧见，兴许自己回窝了。' };
       }
       const target = g.kind === 'fetch' ? g.at : g.kind === 'tell' ? g.to : null;
       if (!target) return null;
@@ -508,7 +508,7 @@ export class FolkBook {
     this.finish(d);
     // 诗笺：把那两句念出来
     const p = item === 'poem' ? this.m.poem : null;
-    return { said: this.say(d.hand ?? '东西带来了', d.from), text: this.say(d.thanks, d.from), lines: p?.lines, source: p?.source, glad: true };
+    return { said: this.say(d.hand ?? '给你带来了', d.from), text: this.say(d.thanks, d.from), lines: p?.lines, source: p?.source, glad: true };
   }
   /** 办成了：记下、添情分、回礼、提一句、记进起居注 */
   private finish(d: FavorDef) {
@@ -589,7 +589,7 @@ export class FolkBook {
       this.own(P.id).wd = this.day; this.save();
       try { n.wave?.(me); } catch { /* 那边没备好 */ }
       k.sfxAt('greet', { vel: 0.35, x: n.pos.x, z: n.pos.z });
-      k.note(`${P.name}远远地招了招手`, 'folk');
+      k.note(`${P.name}在远处招手`, 'folk');
     }
   }
 }
@@ -601,24 +601,24 @@ const MOVING = /^(正往|收了工|站在路上)/;
 export function whereText(k: Anlewo, id: string, ask?: string): string {
   const P = person(id), npc = k.life?.npcs[id] as (NpcLike & { doing?: string }) | undefined;
   const you = ask ? folkOf(k).you(ask) : YOU;
-  if (!P) return `没留意，${you}到村里问问。`;
+  if (!P) return `没留意，${you}再问问旁人。`;
   const h = k.atmos.hour, wet = wetNow(k), s = stepAt(P, h, k.season, wet);
   const kin = ask ? !!person(ask)?.family.includes(id) : false;
   if (npc?.present) {
     const doing = str(npc.doing, s?.act ? s.doing : '');
     // 「正往某处去」「收了工，正往家里去」「站在路上和谁说话」：这一句就说了他在哪
-    if (MOVING.test(doing)) { const d = doing.startsWith('正往') ? doing.split('，')[0] : doing; return kin ? `${d}呢。${you}去路上迎一迎。` : `方才还瞧见${P.name}${d}。`; }
+    if (MOVING.test(doing)) { const d = doing.startsWith('正往') ? doing.split('，')[0] : doing; return kin ? `${d}呢，${you}去路上迎迎。` : `方才还瞧见${P.name}${d}。`; }
     const where = (s?.act ? s.where : '') || placeName(npc.pos.x, npc.pos.z);
     return kin ? `在${where}呢${doing ? `，${doing}` : ''}。${you}去那边找。` : `方才还瞧见${P.name}在${where}${doing ? `，${doing}` : ''}。`;
   }
   const nx = nextStep(P, h, k.season, wet);
-  if (nx) return `${P.name}这会儿不在外头。${hourWord(nx.from)}会在${nx.where}，${you}那时候去。`;
-  return wet ? `这天气，${P.name}怕是在家里歇着。` : `${P.name}今日怕是不出来了，${you}改日再寻。`;
+  if (nx) return `${P.name}这会儿不在外头。${hourWord(nx.from)}多在${nx.where}，${you}到时再去。`;
+  return wet ? `这天气，${P.name}多半在家歇着。` : `${P.name}今日怕是不出来了，${you}改日再寻。`;
 }
 /** 走散的鸡在哪一带（you：说话的人怎么叫你） */
 function henText(x: number, z: number, mine: boolean, you = YOU): string {
   const near = nearWhat(x, z);
-  return mine ? `它最爱往${near}那一带钻，${you}去那边瞧瞧。` : `方才好像瞧见一只芦花鸡，在${near}那边刨食呢。`;
+  return mine ? `它总爱往${near}那一带钻，${you}去瞧瞧。` : `方才瞧见一只芦花鸡，在${near}那边刨食。`;
 }
 /** 一点附近是什么（说给人听的：石桥头、竹林边、桑园……） */
 function nearWhat(x: number, z: number): string {
@@ -747,7 +747,7 @@ function guardNet(k: Anlewo): Act | null {
       // 机位：从网架的另一侧斜着看过来，人、网、水都在画里
       const c = new THREE.Vector3((x + RACK.x) / 2, gy, (z + RACK.z) / 2), dir = Math.atan2(x - RACK.x, z - RACK.z) + 1.1;
       k.nav.setPose({ pos: new THREE.Vector3(c.x + Math.sin(dir) * 5.2, c.y + 2.2, c.z + Math.cos(dir) * 5.2), look: c.clone().setY(c.y + 0.9), fov: 40, yaw: 24, up: 10, down: 8 }, 1.6);
-      set({ kind: 'favor', title: '守网', hint: '守着网。看看水，看看鹭鸶', progress: 0, quiet: true });
+      set({ kind: 'favor', title: '守网', hint: '守着网，看看水，看看鹭鸶', progress: 0, quiet: true });
     },
     exit() { k.player.av.lookAt(null); },
     update(dt) {
@@ -757,7 +757,7 @@ function guardNet(k: Anlewo): Act | null {
       if (Math.floor(t * 2) !== Math.floor((t - dt) * 2)) { state.progress = p; k.emitAct(); }
       if (p >= 1) {
         done = true;
-        set({ kind: 'favor', title: '守网', text: '网好好地晾着，一根线也没少。船上的人朝这边扬了扬手。', choices: [{ id: 'done', label: '起身' }], done: true });
+        set({ kind: 'favor', title: '守网', text: '网好好晾着，狗没有来。船上那人朝这边扬了扬手。', choices: [{ id: 'done', label: '起身' }], done: true });
       }
     },
     cmd(c) { if (c === 'done') k.exitAct(); },

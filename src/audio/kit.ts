@@ -181,11 +181,14 @@ export function sprinkle(v: Voice, o: SprinkleO): AudioBufferSourceNode {
     const g = o.amp * (Math.pow(Math.random(), o.skew ?? 2) * 0.85 + 0.15);
     const pan = stereo ? (Math.random() * 2 - 1) * (o.spread ?? 0) : 0, gl = stereo ? Math.sqrt(0.5 * (1 - pan)) * 1.414 : 1, gr = stereo ? Math.sqrt(0.5 * (1 + pan)) * 1.414 : 1;
     const ph = Math.random() * TAU;
-    let e = g, lp = 0;
+    // 那个音是一条定频的正弦：一个样本一个样本递推
+    const k2 = 2 * Math.cos(w);
+    let e = g, lp = 0, s1 = Math.sin(ph), s0 = Math.sin(ph - w);
     for (let j = 0; j < m; j++) {
-      const x = Math.random() * 2 - 1;
+      const x = Math.random() * 2 - 1, tone = s1;
+      s1 = k2 * tone - s0; s0 = tone;
       lp += br * (x - lp);
-      const s = e * ((1 - nz) * Math.sin(ph + w * j) + nz * lp * boost) * (j < 8 ? j / 8 : 1);
+      const s = e * ((1 - nz) * tone + nz * lp * boost) * (j < 8 ? j / 8 : 1);
       L[at + j] += s * gl;
       if (stereo) R[at + j] += s * gr;
       e *= dec;

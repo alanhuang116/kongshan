@@ -24,6 +24,8 @@ export class Sink {
   private ox = 0; private oy = 0; private oz = 0; private c = 1; private s = 0; private sc = 1;
   private m = new THREE.Matrix4();
   private seed = 1;
+  /** 这些地方不落地上的草（'grass' 那一层）：在落笔的最后一步才拦，随机的次序不变，别处的草木一株不挪 */
+  keepOut: ((x: number, z: number) => boolean) | null = null;
 
   /** 接下来这一棵落在哪（世界坐标）、绕 y 转多少、多大 */
   place(x: number, y: number, z: number, yaw = 0, scale = 1) {
@@ -43,6 +45,7 @@ export class Sink {
   dab(L: LayerId, x: number, y: number, z: number, size: number, tile: number, nx = 0, ny = 1, nz = 0, tone = 1, tint: RGB | null = null, rot = 0, sway = 0.5, k = -1) {
     const c = this.c, s = this.s, sc = this.sc;
     if (k < 0) { this.seed = (Math.imul(this.seed, 1664525) + 1013904223) | 0; k = (this.seed >>> 8) / 16777216; }
+    if (L === 'grass' && this.keepOut?.(this.ox + (x * c + z * s) * sc, this.oz + (-x * s + z * c) * sc)) return;
     this.dabs[L].push({
       x: this.ox + (x * c + z * s) * sc, y: this.oy + y * sc, z: this.oz + (-x * s + z * c) * sc, size: size * sc,
       nx: nx * c + nz * s, ny, nz: -nx * s + nz * c, tile,

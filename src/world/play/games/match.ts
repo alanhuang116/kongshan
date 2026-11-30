@@ -186,6 +186,6 @@ export class Match {
 }
 
 /** 「邀」那几枚签：近处的人各一枚（id 是 inv:编号） */
-export const inviteChoices = (m: Match, verb: string) => m.near().map((p) => ({ id: `inv:${p.id}`, label: `邀${p.label}${verb}`, sub: m.out?.to === p.id ? '等他应' : undefined, off: m.out?.to === p.id || undefined }));
+export const inviteChoices = (m: Match, verb: string) => m.near().map((p) => ({ id: `inv:${p.id}`, label: `邀${p.label}${verb}`, sub: m.out?.to === p.id ? '候回音' : undefined, off: m.out?.to === p.id || undefined }));
 /** 有人邀着自己：「应邀」「谢」两枚签 */
 export const inboxChoices = (m: Match, verb: string) => (m.inbox ? [{ id: 'accept', label: `应${m.label(m.inbox.fr)}之邀`, sub: verb, main: true }, { id: 'decline', label: '谢' }] : []);
