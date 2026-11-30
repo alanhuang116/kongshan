@@ -162,14 +162,6 @@ export class SyncClient {
     return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : null;
   }
 
-  /** GET /health 里的 identity 开关：关着就整段跳过登录（不弹窗、不请求身份服务） */
-  async identityOn(): Promise<boolean> {
-    const out = await this.safe('/health', { method: 'GET' }, '读身份开关');
-    if ('ok' in out || out.status !== 200) return false;
-    const body = out.body as { identity?: unknown } | null;
-    return body?.identity === 'on';
-  }
-
   /**
    * GET /identity/session：这枚 SSO cookie 是谁。
    * 401 是常态（没登录过），不当错误；网络不通也按「没登录」处理，界面自己再去问。

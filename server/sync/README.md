@@ -69,7 +69,7 @@ npm run dev
 | `REDIS_URL` | 否 | 空 | 只有限流/幂等的计数键。空或连不上 → 内存实现，服务照常 |
 | `PORT` | 否 | `3830` | |
 | `HOST` | 否 | `127.0.0.1` | 只听本机，由 Caddy 反代 |
-| `ANLEWO_CORS` | 否 | 两个正式站 | 逗号分隔，**与默认值求并集**；`localhost` / `127.0.0.1` / `::1` 的任意端口总是放行 |
+| `ANLEWO_CORS` | 否 | 两个正式站 | 逗号分隔，**与默认值求并集**；`localhost` / `127.0.0.1` / `::1` 的任意端口总是放行；TapTap 的 `*.tapimg.com` / `*.taptap.cn` / `*.taptap.com` 按**域后缀**总是放行（H5 包体的宿主子域由平台决定，精确枚举必漏） |
 | `IDENTITY_ENABLED` | 否 | `0` | `1` 才允许 `/userinfo` 那条路，也才开登录端点（`/identity/*`）；关着时统一 501 |
 | `IDENTITY_ISSUER` | 否 | 空 | 开了身份对接才必填；不写死 localhost |
 | `IDENTITY_CLIENT_ID` | 否 | `anlewo` | 登录用的 OAuth 客户端（identity `app-secrets` 里同名） |

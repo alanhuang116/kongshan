@@ -22,6 +22,14 @@ export const DEFAULT_CORS = Object.freeze([
   'https://www.taptap.cn',
 ]);
 
+/**
+ * TapTap 的宿主域名。H5 包体在 TapTap 客户端里跑，origin 取决于平台怎么挂载
+ * （h5.tapimg.com、game.taptap.cn、按应用隔离的子域……），逐个精确列举必然漏一个，
+ * 漏了就是商店里整段云存档不工作、还不报错。所以这三个域下的任意子域都放行；
+ * `null`（沙箱 iframe / 本地文件）与别的站点仍然拒绝。
+ */
+export const TAPTAP_HOSTS = Object.freeze(['tapimg.com', 'taptap.cn', 'taptap.com']);
+
 /** 配置有问题：启动时抛出，进程直接退出（不带着半套配置跑） */
 export class ConfigError extends Error {
   constructor(message) {
@@ -178,7 +186,9 @@ export function originAllowed(origin, cors = DEFAULT_CORS) {
     return false;
   }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-  const h = u.hostname;
+  const h = u.hostname.toLowerCase();
   if (h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]') return true;
+  // TapTap 的宿主按域后缀放行（见 TAPTAP_HOSTS）：子域叫什么由平台决定，枚举不可靠
+  if (TAPTAP_HOSTS.some((d) => h === d || h.endsWith(`.${d}`))) return true;
   return cors.includes(u.origin);
 }

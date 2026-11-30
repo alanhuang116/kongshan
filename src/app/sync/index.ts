@@ -152,6 +152,38 @@ export function stop(): void {
   session = null;
 }
 
+/**
+ * 同步连不上时在画面下沿留一行原因（十秒后自己消失，不挡操作）。
+ * 手机上没法开 console，"什么都没发生"是最难查的故障——这一行就是给那种时候用的。
+ */
+function syncNotice(text: string): void {
+  try {
+    const el = document.createElement('div');
+    el.textContent = text;
+    el.style.cssText = [
+      'position:fixed',
+      'left:50%',
+      'bottom:calc(12px + env(safe-area-inset-bottom, 0px))',
+      'transform:translateX(-50%)',
+      'max-width:86vw',
+      'padding:6px 10px',
+      'border-radius:6px',
+      'background:rgba(20,16,12,.78)',
+      'color:#efe6d8',
+      'font:12px/1.6 system-ui,-apple-system,"PingFang SC",sans-serif',
+      'white-space:nowrap',
+      'overflow:hidden',
+      'text-overflow:ellipsis',
+      'pointer-events:none',
+      'z-index:4001',
+    ].join(';');
+    document.body.appendChild(el);
+    window.setTimeout(() => el.remove(), 10000);
+  } catch {
+    // 提示只是辅助，画不出来不影响游戏
+  }
+}
+
 async function boot(): Promise<void> {
   const apiBase = (import.meta.env.VITE_ANLEWO_SYNC_API ?? '').trim();
   const id = await ensureId();
@@ -163,20 +195,27 @@ async function boot(): Promise<void> {
   const client = new SyncClient({ base: apiBase || '/api/anlewo', uid: id.uid, credential: id.key });
 
   // 统一身份：六爻 / 知己登录过的话，父域 SSO cookie 还在，这里直接认人（免登录）；
-  // 没有就要求登录——没登录就不起同步（本地存档照旧，不受影响）。身份对接关着时整段跳过。
-  if (await client.identityOn()) {
-    const known = await client.identitySession();
-    let user = known.ok ? known.user : null;
-    if (!user) {
+  // 没有就打开邮箱登录/留名。
+  // 判据只认 /identity/session 本身，不再先问 /health：/health 也是一次跨域请求，
+  // 被宿主（TapTap 容器、沙箱 iframe）拦掉时会把整段登录一起跳过，界面上一点动静都没有。
+  // 身份服务没开（identity_disabled）时不弹窗；请求压根没通（error）/超时/来源被拒时不弹，
+  // 但在角上留一行原因，免得再出现「什么都没发生」。
+  const known = await client.identitySession();
+  let user = known.ok ? known.user : null;
+  if (!known.ok) {
+    if (known.code === 'not_logged_in') {
       const done = await openLogin(client);
       if (!done) {
         console.debug('[anlewo-sync] 没登录：这次不同步（本地照旧）');
         return;
       }
       user = done.user;
+    } else if (known.code !== 'identity_disabled') {
+      console.warn(`[anlewo-sync] 登录态读不到：${known.code}（${apiBase || '/api/anlewo'}）`);
+      syncNotice(`云存档未连接（${known.code === 'network_down' ? '网络不通' : known.code}）`);
     }
-    setSyncState({ user });
   }
+  if (user) setSyncState({ user });
 
   const reg = await registerWithRetry(client);
   if (!reg.ok) {
