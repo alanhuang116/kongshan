@@ -3,6 +3,10 @@ import App from './app/App';
 
 createRoot(document.getElementById('root')!).render(<App />);
 
+// TapTap 版才锁竖屏（VITE_ANLEWO_TAPTAP=1 构建时才加载这个模块）；
+// 正式站不带这个标志，连模块都不会打进包里，保持横屏不变。
+if (import.meta.env.VITE_ANLEWO_TAPTAP === '1') void import('./app/portrait-lock').then((m) => m.lockPortrait());
+
 // 同步（存档 + 笔迹）：关着的时候这一行什么都不做——连这个模块都不会加载
 if (import.meta.env.VITE_ANLEWO_SYNC === '1') void import('./app/sync').then((m) => m.start());
 
