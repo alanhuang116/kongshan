@@ -137,7 +137,8 @@ export class Together {
     this.shareSky = new URLSearchParams(loc.search).get('share') !== '0';
     this.me = loadIdentity();
     this.snapshot = this.build();
-    if (this.url) this.client = new NetClient(this.url, () => ({ n: this.me.n, c: this.me.c, lk: this.lookD, cd: this.cardD }), { status: (s) => this.onStatus(s), message: (m) => this.onMessage(m) });
+    // 小工具容器不能主动联网：不建连接，同游入口按「没有中转」隐藏
+    if (this.url && !__MINITOOL__) this.client = new NetClient(this.url, () => ({ n: this.me.n, c: this.me.c, lk: this.lookD, cd: this.cardD }), { status: (s) => this.onStatus(s), message: (m) => this.onMessage(m) });
   }
 
   // —— 给界面的 ——

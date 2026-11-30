@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite --port 3800 --host",
     "build": "tsc --noEmit && vite build",
+    "build:minitool": "node minitool/build.mjs",
     "preview": "vite preview --port 3800 --host",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

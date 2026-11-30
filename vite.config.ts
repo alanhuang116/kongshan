@@ -10,7 +10,11 @@ export default defineConfig({
   base: './',
   plugins: [react()],
   // 有没有放诵经的录音（放了以后要重起开发服务器 / 重新打包）
-  define: { __KS_HAS_XINJING__: JSON.stringify(existsSync(fileURLToPath(new URL('./public/audio/xinjing.mp3', import.meta.url)))) },
+  define: {
+    __KS_HAS_XINJING__: JSON.stringify(existsSync(fileURLToPath(new URL('./public/audio/xinjing.mp3', import.meta.url)))),
+    // 主构建（GitHub Pages）不是小工具：联网同步照旧
+    __MINITOOL__: 'false',
+  },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   // KS_NOHMR=1：不做热更新（截图、自动检查时用，免得别处一改文件页面就重载）
   server: { port: 3800, strictPort: true, host: true, hmr: process.env.KS_NOHMR ? false : undefined },
