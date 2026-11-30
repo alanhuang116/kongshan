@@ -76,6 +76,35 @@ describe('SyncClient', () => {
     if (r.ok) expect(r.data?.revision).toBe(5);
   });
 
+  it('读身份存档 204：这个身份还没存过', async () => {
+    const c = client(() => ({ status: 204 }));
+    const r = await c.identitySave();
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.data).toBeNull();
+  });
+
+  it('读身份存档 200：给别的设备留下的那一份', async () => {
+    const calls: Call[] = [];
+    const c = client(
+      (u) => (u.endsWith('/identity/save')
+        ? { status: 200, body: { revision: 12, payload: { v: 1 }, updatedAt: '2026-11-30T00:00:00.000Z' } }
+        : { status: 500 }),
+      calls,
+    );
+    const r = await c.identitySave();
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.data?.revision).toBe(12);
+    expect(calls[0]?.url).toBe('/api/anlewo/identity/save');
+    expect(calls[0]?.init.credentials).toBe('same-origin');
+  });
+
+  it('读身份存档 401：票不在，当没读到（调用方照旧走本地）', async () => {
+    const c = client(() => ({ status: 401, body: { error: 'not_logged_in' } }));
+    const r = await c.identitySave();
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.code).toBe('not_logged_in');
+  });
+
   it('推存档 200：给新 revision', async () => {
     const c = client(() => ({ status: 200, body: { revision: 6 } }));
     const r = await c.pushSave({ v: 1 }, 5);

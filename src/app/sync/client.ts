@@ -178,6 +178,27 @@ export class SyncClient {
     return { ok: false, status: out.status, code };
   }
 
+  /**
+   * GET /identity/save：这个身份名下已有的档（换设备、清过站点数据之后靠它找回）。
+   * 204 = 这个身份还没存过；401 = 票不在/过期，调用方当"没有"处理。
+   * 与 pullSave 同形，调用方不用分两套。
+   */
+  async identitySave(): Promise<PullResult> {
+    const out = await this.safe('/identity/save', { method: 'GET', credentials: 'same-origin' }, '读身份存档');
+    if ('ok' in out) return out;
+    if (out.status === 204) return { ok: true, data: null };
+    const body = out.body as Partial<RemoteSave> | null;
+    if (out.status === 200 && body && typeof body.revision === 'number') {
+      return {
+        ok: true,
+        data: { revision: body.revision, payload: body.payload ?? null, updatedAt: String(body.updatedAt ?? '') },
+      };
+    }
+    const code = (out.body as { error?: string } | null)?.error ?? `http_${out.status}`;
+    console.debug('[anlewo-sync] 读身份存档没成', out.status, code);
+    return { ok: false, status: out.status, code };
+  }
+
   /** POST /identity/login：密码或邮箱验证码；成功后服务端已写好 SSO cookie */
   async identityLogin(input: { email: string; password?: string; code?: string }): Promise<IdentityResult> {
     const out = await this.safe('/identity/login', { method: 'POST', body: input, credentials: 'same-origin' }, '登录');

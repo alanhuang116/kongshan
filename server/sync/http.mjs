@@ -30,6 +30,7 @@ import {
   findLink,
   findLinkByIdentity,
   insertSaveInitial,
+  latestSaveByIdentity,
   listInk,
   readSave,
   registerLink,
@@ -413,6 +414,34 @@ export function createApp({ config, pool, limiter, fetchImpl = globalThis.fetch,
     if (!config.identityEnabled) throw new HttpError(501, 'identity_disabled');
   }
 
+  /**
+   * 认人成功之后，顺手把"这台机器"绑到这个身份上（N:1：一个人可以有多台设备）。
+   *
+   * 为什么在这里绑而不是等用户去留名：免密进站的人从来没点过登录，不绑就永远归集不到
+   * 这个人名下的档（线上 37 条 link 里只绑上 1 条，就是这条缺口）。
+   *
+   * 顺序上 `/link` 可能还没跑（新浏览器第一次进站），所以要先把 link 行与 sync_key 立起来；
+   * 行已存在时 `registerLink` 只比对凭证、不写库。任何失败都吞掉：绑定只影响
+   * "换设备能不能找回档"，不影响这一次进站（C9 本地优先）。
+   */
+  async function bindDeviceQuietly(req, identityUid) {
+    try {
+      const raw = req.headers['x-anlewo-uid'];
+      if (typeof raw !== 'string' || !isUuid(raw)) return false;
+      const uid = raw.toLowerCase();
+      const cred = parseAuthorization(req.headers.authorization);
+      if (!cred || cred.kind !== 'sync_key') return false;
+      const reg = await registerLink(pool, { uid, subject: uid, keyHash: sha256Hex(cred.value), device: null });
+      if (!reg.keyHash || !keyMatches(cred.value, reg.keyHash)) return false;
+      if (reg.link.status === 'bound' && reg.link.identity_uid === identityUid) return true;
+      const out = await bindLink(pool, { uid, identityUid, issuer: config.identityIssuer, subject: identityUid });
+      return out.ok;
+    } catch (err) {
+      log.warn?.(`[anlewo-sync] 绑定设备没成：${err?.message ?? 'unknown'}`);
+      return false;
+    }
+  }
+
   /** 发 JSON 并带一枚 Set-Cookie（send() 只发 JSON，这里单独写头） */
   function sendWithCookie(res, status, body, cookie) {
     const text = JSON.stringify(body);
@@ -537,6 +566,8 @@ export function createApp({ config, pool, limiter, fetchImpl = globalThis.fetch,
     if (!token) throw new HttpError(401, 'not_logged_in');
     const info = await userinfo(config, token, { fetchImpl });
     if (!info.ok) throw new HttpError(401, 'not_logged_in');
+    // 认出来就把这台机器绑到这个身份上：下次换设备进站，才归集得到这个人名下的档
+    await bindDeviceQuietly(req, info.user.id);
     // 安乐窝没有本地会话，全靠这枚票：进站顺手续到新的 24 小时；续不上也照常返回登录态
     const renewed = await renewSso(config, token, { fetchImpl });
     if (renewed.ok) {
@@ -544,6 +575,25 @@ export function createApp({ config, pool, limiter, fetchImpl = globalThis.fetch,
       return;
     }
     send(res, 200, { user: info.user });
+  }
+
+  /**
+   * GET /identity/save —— 这个身份名下有没有档（换设备 / 内置浏览器清过站点数据后靠它找回）。
+   *
+   * 只读：不写这个 uid 的档，客户端拿到后自己写 localStorage 再重载（见 src/app/sync/index.ts）。
+   * 归集口径是 updated_at 最新的一份：不同设备的 revision 各自从 1 数，跨设备不可比。
+   * 顺手把当前设备绑上来（失败不影响这次读取）。
+   */
+  async function handleIdentitySave(req, res) {
+    requireIdentity();
+    const token = readCookie(req.headers.cookie, SSO_COOKIE);
+    if (!token) throw new HttpError(401, 'not_logged_in');
+    const info = await userinfo(config, token, { fetchImpl });
+    if (!info.ok) throw new HttpError(401, 'not_logged_in');
+    await bindDeviceQuietly(req, info.user.id);
+    const row = await latestSaveByIdentity(pool, info.user.id);
+    if (!row) return sendEmpty(res, 204);
+    send(res, 200, row);
   }
 
   /** POST /identity/logout：先让 identity 全局登出（纪元 +1），再清父域 cookie */
@@ -574,6 +624,7 @@ export function createApp({ config, pool, limiter, fetchImpl = globalThis.fetch,
     { method: 'POST', path: `${API}/identity/login`, auth: false, run: (req, res) => handleIdentityLogin(req, res) },
     { method: 'POST', path: `${API}/identity/signup`, auth: false, run: (req, res) => handleIdentitySignup(req, res) },
     { method: 'GET', path: `${API}/identity/session`, auth: false, run: (req, res) => handleIdentitySession(req, res) },
+    { method: 'GET', path: `${API}/identity/save`, auth: false, run: (req, res) => handleIdentitySave(req, res) },
     { method: 'POST', path: `${API}/identity/logout`, auth: false, run: (req, res) => handleIdentityLogout(req, res) },
   ];
 
@@ -586,7 +637,8 @@ export function createApp({ config, pool, limiter, fetchImpl = globalThis.fetch,
       const name = String(err?.constraint ?? '');
       return /size/i.test(name) ? send(res, 413, { error: 'payload_too_large' }) : send(res, 400, { error: 'bad_value' });
     }
-    // 唯一冲突：绑定时撞 subject_uq 才是"这个身份已经绑过别的 local_uid"，其余是重复写入
+    // 唯一冲突：V6 起一个身份可挂多台设备，(provider,issuer,subject) 已不再是唯一索引，
+    // 这里留着给别的唯一约束（save 主键等）回一个统一的 409
     if (code === '23505') {
       const name = String(err?.constraint ?? '');
       return /subject_uq/i.test(name) ? send(res, 409, { error: 'identity_already_bound' }) : send(res, 409, { error: 'duplicate' });

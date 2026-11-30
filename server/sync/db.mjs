@@ -272,6 +272,32 @@ export async function readSave(pool, uid) {
 }
 
 /**
+ * 归集：同一个统一身份名下 updated_at 最新的一份存档（N:1 多设备，见 V6）。
+ *
+ * 只认 status='bound' 的行：匿名行不属于任何人，merged/retired 是被并掉或注销的旧设备。
+ * 口径用 updated_at 而不是 revision —— 不同设备各自从 1 往下数，revision 跨设备不可比，
+ * 而 updated_at 是同一个库的 now()，谁最后写过一眼就能看出来。
+ *
+ * @returns {Promise<{revision:number, payload:unknown, updatedAt:string}|null>}
+ */
+export async function latestSaveByIdentity(pool, identityUid) {
+  const iu = asUuid(identityUid);
+  if (!iu) return null;
+  const r = await pool.query(
+    `SELECT s.revision, s.payload, s.updated_at
+       FROM anlewo_save s
+       JOIN anlewo_identity_link l ON l.local_uid = s.user_id
+      WHERE l.identity_uid = $1 AND l.status = 'bound'
+      ORDER BY s.updated_at DESC
+      LIMIT 1`,
+    [iu],
+  );
+  const row = r.rows[0];
+  if (!row) return null;
+  return { revision: Number(row.revision), payload: row.payload, updatedAt: row.updated_at.toISOString() };
+}
+
+/**
  * 首次写入（baseRevision=0）：revision 由服务端给 1。
  * 已经存在则一行也不动，返回 null 让上层走 CAS 更新（C3：绝不用 0 覆盖别人的版本）。
  */
@@ -380,7 +406,11 @@ export async function listInk(pool, uid, limit) {
 /**
  * 绑定统一身份：先留 pre_bind 快照（有存档才留），再改 link 那一行。
  * 业务表一个字段都不动（§5.3）。
- * @returns {Promise<{ok:boolean, reason?:string}>} 唯一冲突（23505）由上层映射成 409
+ *
+ * N:1（V6 起）：同一个 identity_uid 可以挂多个 local_uid，一台设备一行。
+ * 所以这里不再有"这个身份已经绑过别的 uid"的冲突分支；重复绑同一行是幂等的。
+ *
+ * @returns {Promise<{ok:boolean, reason?:string}>}
  */
 export async function bindLink(pool, { uid, identityUid, issuer, subject }) {
   const u = asUuid(uid);

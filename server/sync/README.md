@@ -102,7 +102,8 @@ npm run dev
 | POST | `/identity/code` | 发验证码：`{kind:"login"|"signup", email}` |
 | POST | `/identity/login` | 登录：`{email,password}` 或 `{email,code}` |
 | POST | `/identity/signup` | 留名：`{name,email,password,code}` |
-| GET | `/identity/session` | 这枚 `yiwen_sso` 票据是谁；未登录 `401 not_logged_in` |
+| GET | `/identity/session` | 这枚 `yiwen_sso` 票据是谁；未登录 `401 not_logged_in`。认出来时顺带把请求头里的这台机器绑定到这个身份（N:1，失败不影响响应） |
+| GET | `/identity/save` | 这个身份名下最新的一份档（按 `updated_at` 归集多设备）；没有 `204`，未登录 `401 not_logged_in`。**只读**：客户端拿到后自己写 `localStorage` 再重载 |
 | POST | `/identity/logout` | 清掉父域票据 |
 
 登录/留名成功回 `{user:{id,name,email}, bound}`，并写 `Set-Cookie: yiwen_sso=…`（`Domain` 取 `SSO_COOKIE_DOMAIN`，`Secure` 取 `SSO_COOKIE_SECURE`）。
@@ -118,7 +119,7 @@ npm run dev
 | `PUT /save` | `{payload, baseRevision, clientId?, snapshotBefore?}`。`baseRevision=0` 首发（`INSERT … ON CONFLICT DO NOTHING`），其余走 `UPDATE … WHERE revision=$base RETURNING`。0 行 → `409 conflict` + 服务端当前那一份。**`snapshotBefore:true` 时，覆盖前在同一个事务里先把被替换的那一版存进 `save_snapshot(reason='sync')`**——只在首轮对账（本地确有大改、要盖掉别的设备那一版）和冲突重推时用，常规 5 秒推送不写快照 |
 | `POST /ink` | `{pieceKey, chars, charTotal?}` → `piece_hash = sha256(pieceKey)`，按 `(user_id, piece_hash)` upsert |
 | `GET /ink?limit=20` | 最近若干篇的索引 `{pieceHash, pieceKey, charTotal, updatedAt}`，**不含 chars** |
-| `POST /identity/bind` | `{accessToken}`。开关关着 → `501 identity_disabled` 且**不发任何外网请求**；开着 → `/userinfo` 取 `user.id`，先写 `pre_bind` 快照，再改 link 那一行为 `provider='oidc'/status='bound'` |
+| `POST /identity/bind` | `{accessToken}`。开关关着 → `501 identity_disabled` 且**不发任何外网请求**；开着 → `/userinfo` 取 `user.id`，先写 `pre_bind` 快照，再改 link 那一行为 `provider='oidc'/status='bound'`。**V6 起是 N:1**：同一身份可绑多台设备（一个 `local_uid` 一行），不再有 `409 identity_already_bound` |
 
 其它：`404 not_found`、`405 method_not_allowed`、`415 bad_content_type`、`413 too_large`、
 `429 rate_limited`、`503 db_unavailable`、`504 upstream_timeout`、`500 internal`。

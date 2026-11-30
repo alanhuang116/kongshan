@@ -64,7 +64,7 @@
 | 3 | 服务端鉴权契约 | 完全没写 | P0：uid 三合一 + 接续码 = 能力泄露 | 补充 bearer secret | **采纳**：本期 DDL-only 无运行时，但 §7 锁定"未来同步层以 OIDC token 为凭证、uid 仅作标识"为硬契约 |
 | 4 | `journal<=3000` CHECK | 加 | P1：NULL 绕过，须加 typeof 守卫 | M4：load 不封顶，CHECK 会误伤合法存档 | **采纳第三方（更保守）**：直接**删除**该 CHECK |
 | 5 | ON DELETE 策略 | save=RESTRICT / 其余=CASCADE | P1：删 link 死锁，merged 清理矛盾 | M5：统一软删除 | **三方一致**：全表 `ON DELETE RESTRICT` + link 用 `retired_at` 软删除 |
-| 6▲ | identity_uid 唯一索引 | 无条件唯一 | P1：merged 一对多被唯一索引拒绝 | M6：索引加谓词 | **v2.0 调整**：关联表支持 **N 个 `local_uid` → 1 个 `identity_uid`**（一个用户多台设备），`identity_uid` 上建**普通索引（非唯一）**；`subject` 唯一索引仍保留防重复绑定 |
+| 6▲ | identity_uid 唯一索引 | 无条件唯一 | P1：merged 一对多被唯一索引拒绝 | M6：索引加谓词 | **v2.0 调整 + V6 落地**：关联表支持 **N 个 `local_uid` → 1 个 `identity_uid`**（一个用户多台设备），`identity_uid` 上建**普通索引（非唯一）**。V1 里 (provider,issuer,subject) 的唯一索引实际把关系钉成了 1:1（换设备绑不上、旧档找不回），**V6 已把它放宽为普通索引** |
 | 7 | 整包 JSONB 无 CAS | 只列 revision 列 | P1：多设备静默丢档，无冲突契约 | M11：revision 须服务端分配 | **采纳**：§7 锁定 CAS 更新规则 + 冲突契约（本期不实现代码） |
 | 8 | "失败静默" vs FK 强约束 | 未处理 | P1：link 静默失败后写 save 触发 FK 报错 | 同 | **采纳**：§7 锁定 link+save 同事务，失败整笔不写、本地保留脏标记 |
 | 9 | 字段级落位映射 | 只定义表结构 | P1：没映射，"拆分"是空壳 | 补充键位映射 | **采纳**：§3.2 数据落位映射表 |

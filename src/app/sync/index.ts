@@ -121,6 +121,36 @@ function worthRetrying(status: number): boolean {
 }
 
 /**
+ * 接管"同一个身份在别的设备上留下的档"。
+ *
+ * 判据只有一条：本机 `anlewo:v1` 不存在。本机有档就一律不动——那是这台机器正在玩的进度，
+ * 拿服务端的旧档盖掉它比丢一份云端备份更糟；两台设备都动过的情形仍按首轮对账的 CAS 走。
+ * 写回后必须重载：内存里的 saved 是启动时按空档建的（见 README 的 adopt 说明）。
+ */
+async function adoptIdentitySave(client: SyncClient, uid: string): Promise<boolean> {
+  const r = await client.identitySave();
+  if (!r.ok || !r.data) return false;
+  const payload = r.data.payload;
+  // 服务端只存 jsonb 对象；坏形状（null/数组）宁可放弃接管，也不要往本地写一份 load() 认不出的东西
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;
+  if (!canReloadOnce(uid) || !markReloaded(uid)) {
+    console.debug('[anlewo-sync] 这一会话不允许重载：身份档先不接管');
+    return false;
+  }
+  const text = JSON.stringify(payload);
+  writeLocal(SAVE_KEY, text);
+  console.debug('[anlewo-sync] 按身份名下那一份放回本地（revision', r.data.revision, '），重载后由 load() 接住');
+  try {
+    location.reload();
+    return true;
+  } catch {
+    // 重载没发生：本地已经写进去了，下次开页面按"本地有档"正常对账即可
+    console.debug('[anlewo-sync] 重载失败：这份档会按本地优先在下一轮推上去');
+    return false;
+  }
+}
+
+/**
  * 注册（带退避）。`/link` 有限流，首次注册被 429 掉就不能一句"下次再说"了事——
  * 那样用户永远不知道自己没备份。401 是凭证问题，重试无意义，直接放弃。
  */
@@ -216,6 +246,12 @@ async function boot(): Promise<void> {
     }
   }
   if (user) setSyncState({ user });
+
+  // 换设备 / 内置浏览器清过站点数据：本机没有档时，先把这个身份名下最新的一份接管过来。
+  // 只在本机完全没有存档时接管（见 adoptIdentitySave）；接管成功会重载页面，这一轮到此为止。
+  if (user && !readLocal(SAVE_KEY)) {
+    if (await adoptIdentitySave(client, id.uid)) return;
+  }
 
   const reg = await registerWithRetry(client);
   if (!reg.ok) {
