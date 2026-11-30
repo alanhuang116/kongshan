@@ -27,7 +27,7 @@ export type TimeMode = 'now' | 'dawn' | 'day' | 'dusk' | 'night';
 /** 画面上的一个标记：走近了可以做的事 */
 export interface Marker { id: string; label: string; x: number; y: number; visible: boolean; dist: number; near: boolean }
 /** 走近了可以做的一件事 */
-export interface Thing { id: string; label: string; anchor: THREE.Vector3; spot: Spot; radius: number; /** 多远就看得见它的标记 */ see: number; kind: 'act' | 'door'; /** 此刻有没有（有的事只在某些时辰、时令有） */ on?(): boolean; run(): void }
+export interface Thing { id: string; label: string; anchor: THREE.Vector3; spot: Spot; radius: number; /** 多远就看得见它的标记 */ see: number; kind: 'act' | 'door'; /** 此刻有没有（有的事只在某些时辰、时令有） */ on?(): boolean; /** 点在它身上也算（见 Act.body） */ body?(): Array<[number, number, number, number]>; run(): void }
 export interface KsEvents {
   progress?(k: number, label: string): void;
   /** 人走到了另一处（处的 id） */
@@ -90,7 +90,7 @@ export interface KsOpts {
 interface FloraLike { group: THREE.Group; setSeason(s: Season): void; update(dt: number, t: number, o: { night: number; wind: number; player: THREE.Vector3 }): void; bloomSpots: THREE.Vector3[] }
 export interface BuildLike { group: THREE.Group; hallRoof: THREE.Object3D; hallFront: THREE.Object3D; anchors: Record<string, THREE.Object3D>; parts: Record<string, THREE.Object3D>; setLamp(k: number): void; update(dt: number, t: number): void; setSeason?(s: Season): void }
 export interface NpcLike { id: string; name: string; root: THREE.Object3D; pos: THREE.Vector3; present: boolean; attend(p: THREE.Vector3 | null): void; avatar?: Avatar }
-export interface LifeLike { group: THREE.Group; npcs: Record<string, NpcLike>; blockers: Array<{ x: number; z: number; r: number }>; setSeason(s: Season): void; update(dt: number, t: number, o: { hour: number; night: number; rain: number; snow: number; player: THREE.Vector3; camera: THREE.Camera }): void }
+export interface LifeLike { group: THREE.Group; npcs: Record<string, NpcLike>; blockers: Array<{ x: number; z: number; r: number }>; setSeason(s: Season): void; update(dt: number, t: number, o: { hour: number; night: number; rain: number; snow: number; player: THREE.Vector3; camera: THREE.Camera; lite?: boolean; quick?: boolean }): void }
 export interface FxLike {
   group: THREE.Group; setSeason(s: Season): void; setBloomSpots(p: THREE.Vector3[]): void;
   update(dt: number, t: number, f: { camera: THREE.PerspectiveCamera; player: THREE.Vector3; hour: number; night: number; dawn: number; dusk: number; rain: number; snow: number; mist: number; wind: number; windDir: THREE.Vector2; indoor: number; lamp: number }): void;
@@ -389,6 +389,8 @@ export class Anlewo {
   private proj = { x: 0, y: 0, visible: false, dist: 0 };
   private keys = new Set<string>();
   private pending: string | null = null;
+  /** 正淡着把人送到 pending 那件事跟前（enterAct 的 bring） */
+  private bringing = false;
   /** 正走过去要做的那件事（同行那一边看：自己点了事，就不跟了） */
   get pendingAct(): string | null { return this.pending; }
   private tapRing!: THREE.Mesh; private tapT = 9;
@@ -450,6 +452,8 @@ export class Anlewo {
     { const m = k.mem.get<{ month?: number }>('xiaoxi', {}).month; k.month = typeof m === 'number' && m >= 0 && m < 12 && seasonOfMonth(m) === o.season ? Math.floor(m) : MID_MONTH[o.season]; }
     k.flow = Math.max(0, o.flow ?? 0);
     k.world = new World(canvas, k.q);
+    // 画布被系统收走、好一阵没要回来：屏上一片空白，总得说一声怎么办
+    k.world.onLost = () => k.note('画面断了，退出去重新进来便好', 'gl');
     const scene = k.world.scene;
     prog(0.05, '铺纸');
     k.atmos = new Atmos(scene, k.world.painter);
@@ -588,7 +592,7 @@ export class Anlewo {
     this.day++;
     this.mem.set('day', this.day);
     this.events.day?.(this.day);
-    this.note('又是新的一天。点右上角的「第几日」，看看今天能做什么', 'time');
+    this.note('天又亮了。今日有何事可做，点右上「第几日」便知', 'time');
     for (const f of this.onDay) { try { f(this.day); } catch (e) { console.warn('过夜时出错', e); } }
   }
   /**
@@ -599,12 +603,12 @@ export class Anlewo {
     if (this.over || this.veil > 0.5) return;
     const [sr, ss] = SUN[this.season], wet = this.atmos.w.rain + this.atmos.w.snow > 0.4, out = this.nav.place.indoor < 0.5;
     const cues: Array<[number, string]> = [
-      [sr - 0.5, '东边亮了。村里人起来了'],
-      [12, '日头正中。半天过去了'],
+      [sr - 0.5, '东方既白，村里人都起了'],
+      [12, '日正当午，半日已过'],
       [ss - 2.5, '日头偏西了'],
-      [ss - 0.7, wet ? '天色暗下来了，再过一会儿就黑了' : '太阳快落山了。天黑以前，田里、外头的事收一收'],
-      [ss + 1.2, wet || !out ? '天黑了，屋里点上了灯' : '天黑了，屋里点上了灯；晴夜往上拖，抬头看看星'],
-      [23.4, '夜深了。草堂的榻上睡一觉，就到天亮'],
+      [ss - 0.7, wet ? '天色向晚，少时便黑' : '日头将落，田里、外头的活计该收了'],
+      [ss + 1.2, wet || !out ? '天黑掌灯' : '天黑掌灯。夜若晴好，往上一拖，便见满天星斗'],
+      [23.4, '夜深了。回草堂榻上睡一觉，醒来便是天明'],
     ];
     for (const [at, text] of cues) {
       const t = ((at % 24) + 24) % 24;
@@ -872,8 +876,10 @@ export class Anlewo {
     th.run();
   }
   /**
-   * 开始一件事：人先走到做这件事的位置（走不到、或 instant 时直接站过去），站定转身，再开始。
+   * 开始一件事：人先走到做这件事的位置（instant 时直接站过去），站定转身，再开始。
    * 路上手一动（自己走开了）就作罢。
+   * 走不到的（路被挡死了、让了几回还是过不去），还有看着就在跟前、走过去却要绕一大圈的（隔着溪）：
+   * 画面淡一淡，人就到了跟前，接着做——点了签不会没有下文。淡着的时候手一动，也作罢。
    */
   enterAct(id: string, instant = false) {
     const a = this.acts[id];
@@ -901,7 +907,24 @@ export class Anlewo {
     const d = Math.hypot(p.pos.x - s.x, p.pos.z - s.z);
     if (instant || d > 90) { p.teleport(s.x, s.z, s.yaw, zone); this.nav.snapBehind(); start(); }
     else if (d < 0.12) begin();
-    else p.goTo(s.x, s.z, { r: 0.07, then: begin, fail: () => { if (Math.hypot(p.pos.x - s.x, p.pos.z - s.z) < 1.2) begin(); else this.pending = null; } });
+    else {
+      /** 画面淡一淡，把人送到跟前 */
+      const bring = () => {
+        if (this.pending !== id) return;
+        // 走着走着这件事没有了（天黑了、收摊了、那只狗跑开了）：说一声，不硬送过去
+        const th = this.things.find((x) => x.id === id);
+        if (th?.on && !th.on()) { this.pending = null; this.note(`${a.name}：此刻做不成了`); return; }
+        if (this.nav.busy) { this.pending = null; return; }
+        p.stop();
+        this.bringing = true;
+        void this.nav.travel(() => { if (this.pending === id) p.teleport(s.x, s.z, s.yaw, zone); }).then(() => { this.bringing = false; if (this.pending === id) start(); });
+      };
+      p.goTo(s.x, s.z, { r: 0.07, then: begin, fail: () => { if (this.pending !== id) return; if (Math.hypot(p.pos.x - s.x, p.pos.z - s.z) < 1.2) begin(); else bring(); } });
+      // 路比直着走远得多（隔着溪、要绕到桥上去）：不叫人看着自己越走越远
+      let len = 0, px = p.pos.x, pz = p.pos.z;
+      for (const [x, z] of p.path ?? []) { len += Math.hypot(x - px, z - pz); px = x; pz = z; }
+      if (len > 40 && len > d * 2.5) bring();
+    }
   }
   exitAct() {
     if (!this.act) return;
@@ -966,7 +989,7 @@ export class Anlewo {
     for (const a of Object.values(this.acts)) {
       const indoor = placeAt(a.spot.x, a.spot.z).indoor >= 1;
       const on = (a as Act & { on?(): boolean }).on;
-      this.things.push({ id: a.id, label: a.name, anchor: a.anchor, spot: a.spot, radius: a.radius ?? 2.7, see: indoor ? 7 : 16, kind: 'act', on: on ? () => on.call(a) : undefined, run: () => this.enterAct(a.id) });
+      this.things.push({ id: a.id, label: a.name, anchor: a.anchor, spot: a.spot, radius: a.radius ?? 2.7, see: indoor ? 7 : 16, kind: 'act', on: on ? () => on.call(a) : undefined, body: a.body ? () => a.body!() : undefined, run: () => this.enterAct(a.id) });
     }
   }
 
@@ -997,7 +1020,7 @@ export class Anlewo {
     window.addEventListener('keyup', (e) => {
       const key = e.key.toLowerCase();
       // 点一下 Shift（没跟别的键一起按、不到四分之一秒）：锁住跑 / 放开。按住 Shift 是只在按着时跑
-      if (key === 'shift' && !this.shiftUsed && performance.now() - this.shiftAt < 260 && !this.act) this.runLock = !this.runLock;
+      if (key === 'shift' && !this.shiftUsed && performance.now() - this.shiftAt < 260 && (!this.act || this.act.free)) this.runLock = !this.runLock;
       this.keys.delete(key); sync();
     });
     window.addEventListener('blur', () => { this.keys.clear(); sync(); });
@@ -1021,10 +1044,27 @@ export class Anlewo {
   /** 摇杆（界面上的）：x 右、y 前，长度 ≤ 1 */
   stick = new THREE.Vector2();
   private pinchDist() { const ps = [...this.world.pointers.values()]; return ps.length >= 2 ? Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y) : 0; }
-  /** 点画面：点到水面荡一圈涟漪；点到地面，人走过去 */
+  /** 这一下点在谁身上（牲口；看得见标记那么近的才算）：最近的那一件 */
+  private tapBody(ray: THREE.Ray): Thing | null {
+    if (this.act) return null;
+    const o = ray.origin, d = ray.direction, p = this.player.pos;
+    let best: Thing | null = null, bd = 1e9;
+    for (const th of this.things) {
+      if (!th.body || Math.hypot(th.anchor.x - p.x, th.anchor.z - p.z) > th.see + 4 || (th.on && !th.on())) continue;
+      for (const [x, y, z, r] of th.body()) {
+        const ex = x - o.x, ey = y - o.y, ez = z - o.z, t = ex * d.x + ey * d.y + ez * d.z;
+        if (t > 0 && t < bd && ex * ex + ey * ey + ez * ez - t * t < r * r) { bd = t; best = th; }
+      }
+    }
+    return best;
+  }
+  /** 点画面：点在牲口身上就做它那件事；点到水面荡一圈涟漪；点到地面，人走过去 */
   private tapWorld(p: Pointer) {
     if (this.nav.busy || this.player.locked) return;
     const ray = this.world.ray(p.nx, p.ny).ray;
+    // 点在牲口身上：就是要做它那件事
+    const th = this.tapBody(ray);
+    if (th) { th.run(); return; }
     const g = this.player.pickGround(ray);
     if (!g) {
       // 夜里点在天上：说那是什么（容差约二十四个像素）
@@ -1039,7 +1079,7 @@ export class Anlewo {
     }
     this.pending = null;
     // 走不到（隔着伊水、四面围着的地方，或让了两回还是被挡着）：停下，说一声，别不声不响地站住
-    this.player.goTo(g.x, g.z, { r: 0.12, fail: () => this.note('前面过不去了，换一处走吧') });
+    this.player.goTo(g.x, g.z, { r: 0.12, fail: () => this.note('前面无路，且换一处走') });
     this.tapRing.position.set(g.x, g.y + 0.03, g.z); this.tapT = 0;
   }
 
@@ -1060,7 +1100,7 @@ export class Anlewo {
         this.skyHinted = true;
         if (!this.mem.get<{ hinted?: boolean }>('stars', {}).hinted) {
           this.mem.patch('stars', { hinted: true });
-          this.note('夜里的星斗都是真的：往上拖，抬头看；点一颗星，看它是哪一官', 'stars');
+          this.note('夜里的星斗皆是真的：往上一拖，抬头便见；点一颗，便知属哪一官', 'stars');
         }
       }
     }
@@ -1090,6 +1130,9 @@ export class Anlewo {
     if (this.arrive) {
       this.arrive.t += dt;
       if (p.settled || this.arrive.t > 1.8) this.arrive.start();
+    } else if (this.pending && !this.bringing && !this.act && !this.nav.busy && !p.path) {
+      // 正走过去，路却没了（别的事叫他停下）：那件事作罢——不然它一直挂着，画里的签都不出
+      this.pending = null;
     }
     if (this.keyTurn && !this.act) this.nav.turn(this.keyTurn * 1.5, dt);
     if (this.life) setDynamic(this.life.blockers ?? []);
@@ -1127,7 +1170,7 @@ export class Anlewo {
       const hm = this.build?.parts.millHammer;
       if (hm?.userData.thump) this.sfxAt('millThump', { vel: 0.6, x: SITE.more.mill.x, z: SITE.more.mill.z });
     });
-    this.safe('life', () => this.life?.update(dt, t, { hour: a.hour, night: a.night, rain: a.w.rain, snow: a.w.snow, player: p.pos, camera: w.camera }));
+    this.safe('life', () => this.life?.update(dt, t, { hour: a.hour, night: a.night, rain: a.w.rain, snow: a.w.snow, player: p.pos, camera: w.camera, lite: this.q.mobile, quick: w.frameMs < 24 }));
     this.safe('fx', () => this.fx?.update(dt, t, { camera: w.camera, player: p.pos, hour: a.hour, night: a.night, dawn: a.dawn, dusk: a.dusk, rain: a.w.rain, snow: a.w.snow, mist: a.w.mist, wind: a.wind, windDir: this.windDir, indoor: pl.indoor, lamp: a.lamp }));
     this.safe('act', () => this.act?.update?.(dt, t));
     this.updateThings();

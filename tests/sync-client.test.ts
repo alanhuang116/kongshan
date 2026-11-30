@@ -37,6 +37,29 @@ const client = (p: typeof plan, calls: Call[] = []) => {
 };
 
 describe('SyncClient', () => {
+  it('认领成功：把 /identity/claim 回的 boundIdentity 带出来，且带上 cookie（same-origin）', async () => {
+    const calls: Call[] = [];
+    const c = client(
+      (url) => (url.includes('/identity/claim')
+        ? { status: 200, body: { uid: UID, status: 'bound', boundIdentity: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' } }
+        : { status: 404, body: { error: 'not_found' } }),
+      calls,
+    );
+    const r = await c.claimIdentity();
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.data.boundIdentity).toBe('aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee');
+    expect(calls[0]?.url).toBe('/api/anlewo/identity/claim');
+    expect(calls[0]?.init.method).toBe('POST');
+    expect(calls[0]?.init.credentials).toBe('same-origin');
+  });
+
+  it('认领没登录（401）：只报 not_logged_in，不抛', async () => {
+    const c = client(() => ({ status: 401, body: { error: 'not_logged_in' } }));
+    const r = await c.claimIdentity();
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.code).toBe('not_logged_in');
+  });
+
   it('注册成功：带回 uid/status', async () => {
     const c = client(() => ({ status: 200, body: { uid: UID, status: 'anonymous', boundIdentity: null } }));
     const r = await c.register();

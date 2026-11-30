@@ -44,7 +44,7 @@ export function create(k: Anlewo): Act | null {
   const tmp = V();
   const tags = () => spots.map((s, i) => ({ id: s.id, text: lit[i] ? '亮着' : '点灯', sub: s.name, x: s.c.x, y: s.c.y + 0.22, z: s.c.z, kind: lit[i] ? 'done' : 'hot', on: i === cur }));
   const litN = () => lit.filter(Boolean).length;
-  const show = (hint?: string) => set({ title: '点灯', hint: hint ?? (litN() ? `亮了${['', '一', '两', '三'][litN()]}盏` : '点小签，或走到灯底下'), count: litN(), total: spots.length, tags: tags(), choices: [{ id: 'done', label: '罢' }] });
+  const show = (hint?: string) => set({ title: '点灯', hint: hint ?? (litN() ? `已亮${['', '一', '两', '三'][litN()]}盏` : '点灯旁的签，或到灯下'), count: litN(), total: spots.length, tags: tags(), choices: [{ id: 'done', label: '罢' }] });
 
   const act: Act & { on(): boolean } = {
     id: 'lantern', name: '点灯', anchor: spots[0].c.clone().add(V(0, 0.4, 0)), spot: { x: SITE.hall.x + 0.3, z: SITE.hall.z + SITE.hall.d / 2 + 1.9, yaw: 0 }, radius: 2.8, state, free: true,
@@ -110,9 +110,9 @@ export function create(k: Anlewo): Act | null {
     phase = 'done';
     const r = playGet<{ n?: number }>(k, 'lantern', {});
     playSet(k, 'lantern', { ...r, n: (r.n ?? 0) + 1, day: k.day, lit: [...lit] });
-    k.log({ kind: 'play', text: '黄昏，把院里的三盏灯一盏一盏点亮了' });
+    k.log({ kind: 'play', text: '黄昏，把院里三盏灯都点亮了' });
     const pr = PAIRS.find((x) => x.id === (k.atmos.night > 0.6 ? 'c25' : 'c11')) ?? null;
-    set({ title: '点灯', text: '三盏灯都亮了。檐下两盏，门头一盏，院里有了暖暖的一圈。', lines: pr ? [pr.a, pr.b] : undefined, source: pr ? `邵雍《${pr.from}》` : undefined, count: 3, total: 3, tags: tags(), choices: [{ id: 'done', label: '吹熄纸捻' }], done: true });
+    set({ title: '点灯', text: '三盏灯都亮了，檐下两盏，门头一盏，照得满院暖黄。', lines: pr ? [pr.a, pr.b] : undefined, source: pr ? `邵雍《${pr.from}》` : undefined, count: 3, total: 3, tags: tags(), choices: [{ id: 'done', label: '吹熄纸捻' }], done: true });
   }
 
   // —— 每帧：灯火（亮的那几盏轻轻地跳），天亮了吹熄 ——

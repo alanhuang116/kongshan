@@ -46,6 +46,8 @@ export interface Plan {
   plots?: Plot[]; veg?: Rect; mums?: Rect; pond?: Pond;
   /** 这一处能不能种（菜畦一角有路穿过） */
   clear?: (x: number, z: number) => boolean;
+  /** 地上的草不长在这些地方（碓屋檐底下、走进碓屋的那一面）：落笔时才拦，随机的次序不变 */
+  keepOut?: (x: number, z: number) => boolean;
   /** 不铺草时单给的芦苇 */
   reeds?: Reed[];
   /** 人家门前屋后的零碎：果树、门边的花、瓜架上的藤、篱上的牵牛、井边的苔、水边的菖蒲（extras.ts） */
@@ -79,6 +81,7 @@ export function buildFlora(o: FloraOpts, plan: Plan): Flora {
   const q = o.q, group = new THREE.Group();
   group.name = 'flora';
   const S = new Sink(), blooms: Array<{ p: THREE.Vector3; w: number }> = [];
+  S.keepOut = plan.keepOut ?? null;
   const lite = q.density < 0.7;
   /** 让树自己的 +x 朝着世界里的 (dx, dz) */
   const yawTo = (dx: number, dz: number) => Math.atan2(-dz, dx);

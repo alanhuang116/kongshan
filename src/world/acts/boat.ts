@@ -83,7 +83,7 @@ export function create(k: Anlewo): Act | null {
   const zone = () => (thV >= 0 ? { lo: 0.86, hi: 1 } : { lo: 0, hi: 0.14 });
   const meter = () => ({ v: (th / THMAX + 1) / 2, ...zone(), label: '橹' });
   let kb = false;
-  const keys = [{ key: '空格', label: '按住推、松开拉' }, { key: '← →', label: '转向' }, { key: 'A D', label: '也能转向' }];
+  const keys = [{ key: '空格', label: '按住推，松手拉' }, { key: '← →', label: '转向' }, { key: 'A D', label: '也能转向' }];
   // 触屏上另出「左」「右」两枚转向键（steer）：左手转向、右手按「摇」
   const show = (hint: string) => { hintNow = hint; set({ kind: 'boat', title: '摇橹', hint, meter: meter(), hold: { id: 'row', label: '摇' }, keys, tags: [tag()], progress: 0, steer: !kb, choices: [{ id: 'done', label: '靠岸' }] }); };
 
@@ -104,7 +104,7 @@ export function create(k: Anlewo): Act | null {
       p.slideTo(s.x, s.z, 0.9); p.lift = DECK_Y - p.pos.y;
       p.faceTo = moorYaw - Math.PI / 2 + 0.55;
       k.nav.setPose({ pos: V(moor.x, JETTY_Y + 2.2, moor.z).addScaledVector(bankDir, -3.5).addScaledVector(outDir, -4.5), look: V(moor.x, DECK_Y + 0.6, moor.z), fov: 46, yaw: 14, up: 8, down: 8 }, 1.4);
-      set({ kind: 'boat', title: '摇橹', hint: '跨进船尾，解开缆' });
+      set({ kind: 'boat', title: '摇橹', hint: '跨上船尾，解了缆' });
       sfx(k, 'boatBump', { vel: 0.35 });
       window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKey); window.addEventListener('blur', onBlur);
     },
@@ -191,7 +191,7 @@ export function create(k: Anlewo): Act | null {
     rings.add(x, RIVER_Y, z, 1.1, 0.55);
     sfx(k, 'ripple', { vel: 0.25, x, z });
   }
-  const firstHint = () => (kb ? '按住「摇」（空格）推橹、松开拉回；← → 转向' : '按住「摇」推橹、松开拉回；按住「左」「右」转向');
+  const firstHint = () => (kb ? '按住「摇」或空格推橹，松手拉回；← → 转向' : '按住「摇」推橹，松手拉回；「左」「右」转向');
   /** 摇着时的那一句：还没摇顺就教摇；离了方向就说往哪边转；还没转过就教转 */
   function rowHint(): string {
     const tg = target(), name = leg === 'out' ? '竹篙' : '栈桥';
@@ -199,10 +199,10 @@ export function create(k: Anlewo): Act | null {
     if (leg === 'out' && strokes < 4) return firstHint();
     // 已经在转了（舵往那边偏着），就别再催
     const turning = Math.sign(rud) === Math.sign(b) && Math.abs(rud) > 0.25;
-    if (Math.abs(b) > 2.3) return turning ? `${name}在身后，正往${side}掉头` : `${name}在身后：往${side}转，掉个头`;
-    if (Math.abs(b) > 0.75) return turning ? `往${side}转着，船头对准${name}就回正` : `${name}在${side}手边，往${side}转`;
-    if (!steered) return kb ? '← → 或 A D 转向；点一下水面，船头就转过去' : '按住「左」「右」转向；点一下水面，船头也会转过去';
-    return leg === 'out' ? '摇到竹篙那里，南望伊阙' : '摇回栈桥边，船自己靠上去';
+    if (Math.abs(b) > 2.3) return turning ? `${name}在身后，正往${side}掉头` : `${name}在身后，往${side}转，掉个头`;
+    if (Math.abs(b) > 0.75) return turning ? `正往${side}转，船头对准${name}便回正` : `${name}在${side}手边，往${side}转`;
+    if (!steered) return kb ? '← → 或 A D 转向；点水面一处，船头便转过去' : '按住「左」「右」转向；点水面一处，船头也转过去';
+    return leg === 'out' ? '摇到竹篙处，南望伊阙' : '摇回栈桥边，船自会靠拢';
   }
   function viewPair() {
     const want = k.atmos.night > 0.5 ? 'c01' : k.atmos.w.rain > 0.4 ? 'c59' : k.season === 'autumn' ? 'c27' : 'c66';
@@ -216,15 +216,15 @@ export function create(k: Anlewo): Act | null {
     const r = playGet<{ n?: number; best?: number }>(k, 'boat', {});
     const better = r.best == null || secs < r.best;
     playSet(k, 'boat', { ...r, n: (r.n ?? 0) + 1, best: better ? secs : r.best });
-    k.log({ kind: 'play', text: `摇橹出去绕过竹篙，一个来回${minSec(secs)}` });
-    if (better && r.best != null) k.note('这一趟比以往都快');
+    k.log({ kind: 'play', text: `摇橹绕过竹篙，往返${minSec(secs)}` });
+    if (better && r.best != null) k.note('这一趟快过往日');
     // 人跨回栈桥
     const p = k.player;
     carry.detach();
     p.av.reach('L', null); p.av.reach('R', null);
     p.slideTo(spot.x, spot.z, 0.8); p.lift = 0; p.faceTo = spot.yaw;
     phase = 'off';
-    set({ kind: 'boat', title: '摇橹', text: `沿北岸摇出去，绕过竹篙回来，一个来回${minSec(secs)}。缆系回桩上了。`, choices: [{ id: 'done', label: '上岸' }], done: true });
+    set({ kind: 'boat', title: '摇橹', text: `沿北岸摇去，绕过竹篙而回，前后${minSec(secs)}。缆绳已系回桩上。`, choices: [{ id: 'done', label: '上岸' }], done: true });
   }
   const minSec = (s: number) => (s >= 60 ? `${cnNum(Math.floor(s / 60))}分${s % 60 ? cnNum(s % 60) + '秒' : ''}` : `${cnNum(s)}秒`);
 
@@ -304,7 +304,7 @@ export function create(k: Anlewo): Act | null {
       if ((S.u > 0 && !okBow) || (S.u < 0 && !okStern) || far) {
         if (grounded <= 0) {
           sfx(k, 'boatBump', { vel: 0.5 });
-          hintNow = far ? '再远就出了这一带水面，掉头吧' : '船头搁在浅处了，往深水那边转';
+          hintNow = far ? '再远便出了这片水面，该掉头了' : '船头搁浅了，往深水处转';
           put({ hint: hintNow }, true); grounded = 1.6; course = null;
         }
         S.u = -S.u * 0.25;

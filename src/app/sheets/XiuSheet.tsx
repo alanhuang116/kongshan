@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { boards, onBoard, rows, type BoardKey } from '../../world/play/board';
 import { DAXUE_FROM, DAXUE_GLOSS, DAXUE_LINES, LEVELS, XIU_WAYS, levelOf, onXiu, readXiu } from '../../world/play/xiuwei';
 import { TIERS, fmtSit } from '../../world/play/study/vision';
-import { lectureOf, nextGroupWhen } from '../../world/play/lecture';
+import { lectureOf } from '../../world/play/lecture';
 import { SLOT_MIN } from '../../world/play/study/schedule';
 import { GUA } from '../../data/yi';
 import { getTogether } from '../../world/net';
@@ -42,9 +42,10 @@ function School() {
     now = ph.kind === 'gather' ? `邵先生正往村塾来，这一讲说「${name}」` : ph.kind === 'line' ? `邵先生在村塾讲「${name}」（第${cn(ph.i + 1)}句）` : ph.kind === 'ask' ? `邵先生讲完「${name}」，正在问` : `「${name}」讲完了，正说谁答得好`;
   }
   let next = '';
-  if (group && k.shared) {
-    const n = nextGroupWhen(Date.now(), k.shared.tz);
-    next = n ? `下一讲在 ${n}` : '园中这会儿是夜里，天亮以后再讲';
+  if (group) {
+    // 有人同游：随园中天时的说钟上几点；自己拨了天时的，照自己画里算，赶得上才说几分钟后
+    const n = L.nextWhen();
+    next = n ? `下一讲在${k.shared ? ' ' : ''}${n}` : k.shared ? '园中此刻是夜里，天明再讲' : '按你拨的天时，眼下没有下一讲；拨到白天、走慢些便有';
   } else {
     const i = heard >= 64 ? (m.last + 1) % 64 : (() => { const s = new Set(m.heard); for (let j = 0; j < 64; j++) if (!s.has(j)) return j; return 0; })();
     const rest = Math.max(0, L.restUntil - Date.now());
@@ -61,8 +62,8 @@ function School() {
       )}
       <p className="xiu-line">{group
         ? `同游：园中白天（辰时到申时），钟上逢整${cn(SLOT_MIN)}分（:00、:${pad(SLOT_MIN)}……）开讲一回，同屋的人听的是同一讲。`
-        : '独游：白天走到村塾前站一站，先生就回来开讲；讲完歇三分钟（没来听的歇十分钟）。'}</p>
-      <p className="xiu-line">{next}。{heard ? `已听过${cn(heard)}卦。` : '还没有听过。'}先生从乾讲起，一卦一卦往下讲；六领席三领是孩子们的，空着的谁先坐谁得。</p>
+        : '独游时，白天到村塾前站一站，先生便回来开讲；讲完歇三分钟，没来听的歇十分钟。'}</p>
+      <p className="xiu-line">{next}。{heard ? `已听过${cn(heard)}卦。` : '尚未听过。'}先生从乾讲起，逐卦往下讲；六领席，三领归孩子们，余下的先到先坐。</p>
     </section>
   );
 }
@@ -86,8 +87,8 @@ function Board({ k: key }: { k: BoardKey }) {
             </li>
           ))}
         </ol>
-      ) : <p className="xiu-board-note">榜上还没有人。</p>}
-      {!rs.some((r) => r.me) && <p className="xiu-board-note">你还没有上这张榜。</p>}
+      ) : <p className="xiu-board-note">榜上尚无人。</p>}
+      {!rs.some((r) => r.me) && <p className="xiu-board-note">你尚未上榜。</p>}
     </div>
   );
 }
@@ -143,7 +144,7 @@ export default function XiuSheet() {
         <section className="xiu-sec" data-testid="xiu-sit">
           <h4>打坐</h4>
           <p className="xiu-now">
-            <span>溪边柳下的平石上，盘腿坐着不动，便一境一境地深下去；动一动就慢慢出来。{sitBest ? `最深一回：${fmtSit(sitBest.v)}。` : ''}</span>
+            <span>溪边柳下有块平石，在上头盘腿静坐，便一境深过一境；身子一动，便出来了。{sitBest ? `最深一回：${fmtSit(sitBest.v)}。` : ''}</span>
             <button className="key" onClick={() => void goDo('sit')} data-testid="xiu-go-sit">去坐</button>
           </p>
           <ol className="xiu-tiers">
@@ -168,7 +169,7 @@ export default function XiuSheet() {
           <Board k={cur} />
           {getTogether()?.view.ext ? null : <p className="xiu-board-note">同游连上了，同屋的人也在榜上。</p>}
         </section>
-        <p className="sheet-note">几重的名字取《礼记·大学》那一句；打坐时眼前的天象跟着修为走。先生讲卦时，卦辞、大象是《周易》原文，白话与先生连缀的话是本应用写的——这里不起卦，不问吉凶，卦只当象看。</p>
+        <p className="sheet-note">各重之名取自《礼记·大学》；打坐时眼前的天象，随修为而异。先生讲卦，卦辞、大象是《周易》原文，白话与先生连缀的话是本应用写的。这里不起卦，不问吉凶，卦只当象看。</p>
       </div>
     </Sheet>
   );

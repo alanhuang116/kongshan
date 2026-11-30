@@ -44,11 +44,11 @@ const SAID = { kind: 'talk', title: '王伯', who: '农夫 · 相熟', said: '�
 const CHAIN = ['翻地', '下种', '浇水', '锄草', '割麦', '捆麦', '挑', '打场', '扬场', '磨面'], BYE = { id: 'done', label: '歇一歇' };
 const WEEDS = Array.from({ length: 9 }, (_, i) => ({ id: 'w' + i, text: '草', kind: i < 2 ? 'done' : i === 2 ? 'hot' : undefined, rel: [((i % 5) - 2) * 0.7, 0.05, Math.floor(i / 5) * 0.8 - 0.4] }));
 const FARM = {
-  'farm-reap': ['farm:reap:west:wheat', { title: '割麦', steps: CHAIN, step: 4, hint: '按住，一镰一镰地割；割满一抱就捆', hold: { id: 'cut', label: '割', v: 0.35 }, progress: 0.35, count: 3, keys: [{ key: '空格', label: '按住割' }], choices: [BYE] }],
-  'farm-thresh': ['farm:thresh', { title: '打场', steps: CHAIN, step: 7, hint: '连枷举到顶（朱色那一段）时按下去', hold: { id: 'beat', label: '打' }, meter: { v: 0.82, lo: 0.7, hi: 0.95 }, progress: 0.4, keys: [{ key: '空格', label: '举到顶时按' }], choices: [BYE] }],
-  'farm-sow': ['farm:grind', { title: '下种', steps: CHAIN, step: 1, text: '这一季能下：麦（秋种，来年夏收）\n谷（春种秋收）\n豆（夏种秋收）', hint: '挑一样种子', items: [{ id: 'seedWheat', n: 2 }, { id: 'seedMillet', n: 1 }, { id: 'seedBean', n: 0 }, { id: 'seedGreens', n: 3 }], choices: [BYE] }],
-  'farm-weed': ['farm:thresh', { title: '锄草', steps: CHAIN, step: 3, hint: '点垄沟里的草，人走过去拔掉', count: 2, total: 9, progress: 0.22, choices: [BYE], tags: WEEDS }],
-  'farm-done': ['farm:grind', { title: '打场', steps: CHAIN, step: 8, text: '打完了。秸秆挑到一边，场上剩一堆连糠带粒的六升。\n扬一扬，借风把糠扬走。', lines: ['春耕夏耘秋收', '冬藏四者不失时'], source: '《荀子·王制》', done: true, choices: [{ id: 'winnow', label: '扬场', main: true }, BYE] }],
+  'farm-reap': ['farm:reap:west:wheat', { title: '割麦', steps: CHAIN, step: 4, hint: '按住，一镰一镰割去；割下的铺在身后', hold: { id: 'cut', label: '割', v: 0.35 }, progress: 0.35, count: 3, keys: [{ key: '空格', label: '按住割' }], choices: [BYE] }],
+  'farm-thresh': ['farm:thresh', { title: '打场', steps: CHAIN, step: 7, hint: '连枷举到顶，到了朱处便按', hold: { id: 'beat', label: '打' }, meter: { v: 0.82, lo: 0.7, hi: 0.95 }, progress: 0.4, keys: [{ key: '空格', label: '举到顶时按' }], choices: [BYE] }],
+  'farm-sow': ['farm:grind', { title: '下种', steps: CHAIN, step: 1, text: '这一季能种：麦（秋种，来年夏收）\n谷（春种秋收）\n豆（夏种秋收）', hint: '挑一样种子', items: [{ id: 'seedWheat', n: 2 }, { id: 'seedMillet', n: 1 }, { id: 'seedBean', n: 0 }, { id: 'seedGreens', n: 3 }], choices: [BYE] }],
+  'farm-weed': ['farm:thresh', { title: '锄草', steps: CHAIN, step: 3, hint: '点垄沟里的草，便走过去拔掉', count: 2, total: 9, progress: 0.22, choices: [BYE], tags: WEEDS }],
+  'farm-done': ['farm:grind', { title: '打场', steps: CHAIN, step: 8, text: '打完了。秸秆挑到一边，场上余下连糠带粒六升。\n再借风一扬，把糠扬去。', lines: ['春耕夏耘秋收', '冬藏四者不失时'], source: '《荀子·王制》', done: true, choices: [{ id: 'winnow', label: '扬场', main: true }, BYE] }],
 };
 // 观星（夜里）：点着一颗星时只出话；四象那一步五枚签排一行
 const STAR = { kind: 'stars', title: '北斗', hint: '天枢，属紫微垣。在北方，高四十度。', text: '北斗七星，所谓璇玑玉衡以齐七政。斗为帝车，运于中央，临制四乡。分阴阳，建四时，均五行，移节度，定诸纪，皆系于斗。', source: '《史记·天官书》', gloss: '北斗七颗星，像一把勺子；勺柄一年里转一圈，古人看它指向哪里定四时。' };

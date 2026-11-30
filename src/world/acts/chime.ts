@@ -49,7 +49,7 @@ export function create(k: Anlewo): Act | null {
       phase = 'look'; t = 0; flicks = 0;
       k.player.av.setHands('free'); k.player.av.lookAt(top.clone().add(V(0, -0.3, 0)));
       k.nav.setPose({ pos: top.clone().add(V(2.4, -0.85, 2.7)), look: top.clone().add(V(-0.1, -0.75, 0)), fov: 46, yaw: 16, up: 10, down: 8 }, 1.4);
-      set({ title: '风铃', hint: '风起时它自己会响。点画面，抬手拨一拨', choices: [{ id: 'done', label: '罢' }] });
+      set({ title: '风铃', hint: '风起自鸣。点画面，抬手拨一拨', choices: [{ id: 'done', label: '罢' }] });
       setTimeout(() => { if (phase === 'look') flick(); }, 900);
     },
     exit() { const av = k.player.av; av.reach('R', null); av.lookAt(null); phase = 'off'; if (flicks) { const r = playGet<{ n?: number }>(k, 'chime', {}); playSet(k, 'chime', { ...r, n: (r.n ?? 0) + 1 }); } },

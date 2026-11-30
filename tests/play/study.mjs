@@ -1,12 +1,14 @@
 // 学的那几样（修为、学堂讲卦、打坐、发光路标、修为册页），在浏览器里一样一样过一遍：
 //   一、独游听一讲：走到村塾前就开讲（孩子回席、塾师让座、先生走来）→ 抢一领空席坐下 → 六句一句一句讲 → 三问都答对 → 答题榜、修为长了 → 起身；
+//   一之二、夜里不讲：夜里走到村塾前不开讲（说一声），点进去也只说一句就起身；讲到一半拨到夜里就散（不记修为、先生原路走开）；
+//       讲完了先生也是走开的，不是一下子没了；同游时园中是夜里谁都不讲，自己拨成白天的人跟着同一格听（两位就是同一讲、抢座两边一样），拨回夜里就散；
 //   二、打坐两重修为：知止只到「一时」、深不下去；静能到「一月」；动一下慢慢出定；起身、硬收、出错三条路上天时都还回来（时辰、季、月、月相、天气），
 //       不过日子、不存月；打坐榜记下最深的一回；
 //   三、取一象、留一盏灯、走开再点开看、收回（独游：只在本机）；
 //   四、册页与面板在几种尺寸下放得下（1280×800、393×714、375×548、714×393、360×640，昼夜各看）：出界、截断、键太小、相叠、对比；
 //   五、同游：本机起中转（3842），两页同一讲（同一格、同一卦、同样三问）、同时抢同一席两边判得一样、看见对方坐着、一页留的灯另一页看得见点得开；
 //   六、开销：先生、路标、石与蒲团各添几次绘制、多少三角；学堂、路标每帧多少毫秒。
-// 用法：KS_URL=http://localhost:3832/ node tests/play/study.mjs [--no-pvp] [--no-ui] [--only=solo,sit,mark,ui,pvp,perf]
+// 用法：KS_URL=http://localhost:3832/ node tests/play/study.mjs [--no-pvp] [--no-ui] [--only=solo,night,sit,mark,ui,pvp,pvpnight,perf]
 //   （先起一个不做热更新的开发服务器；KS_RELAY_PORT 换中转的端口，默认 3842）
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
@@ -383,6 +385,130 @@ try {
         await D.ctx.close();
       }
     }
+  }
+
+  // ———— 一之二、夜里不讲（独游） ————
+  if (want('night')) {
+    console.log('一之二、夜里不讲');
+    const A = await openAt(browser, `${ORIGIN}/world.html?s=village&t=21&season=winter&w=clear&q=mid&hud=0&flow=0`);
+    pages.push(A);
+    const p = A.page;
+    await p.evaluate(() => { const k = window.__ks, n = k.note.bind(k); window.__said = []; k.note = (t, f) => { window.__said.push(t); return n(t, f); }; window.__bell = 0; const s = k.sfxAt.bind(k); k.sfxAt = (id, o) => { if (id === 'wood') window.__bell++; return s(id, o); }; });
+    const said = () => p.evaluate(() => window.__said.splice(0));
+    const at = () => p.evaluate(() => { const m = window.__lecture.masterAt(); return m ? [+m.x.toFixed(2), +m.z.toFixed(2)] : null; });
+    await p.evaluate(() => { const k = window.__ks; k.player.teleport(101.6, 9.5, Math.PI); k.nav.snapBehind(); });
+    await sleep(5000);
+    let s = await lec(p);
+    R.ok('夜里站在村塾前：不开讲、不敲钟、先生不来、没有「听讲」的签', !s.on && s.id == null && !s.master && !(await p.evaluate(() => window.__ks.acts.lecture.on())) && (await p.evaluate(() => window.__bell)) === 0);
+    const n1 = await said();
+    R.ok('说了一声夜里不讲（只说一回）', n1.filter((t) => /夜里村塾不讲/.test(t)).length === 1, n1.join(' / '));
+    // 点进去（路上天黑了那样）：说一声，自己起身走开
+    await p.evaluate(() => window.__ks.enterAct('lecture', true));
+    const n2 = await until(p, () => window.__said.some((t) => /没有讲/.test(t)), null, 3000);
+    const gone = await until(p, () => !window.__ks.act, null, 6000);
+    R.ok('夜里硬点「听讲」：说这会儿没有讲，自己走开', !!n2 && !!gone);
+    await said();
+    // 冬天十六点四十、时辰走得快（「疾」）：天黑前讲不完，不开，说放慢些；放慢了（停着）就开
+    await p.evaluate(() => { const k = window.__ks; k.player.teleport(101.6, 20, Math.PI); k.atmos.setHour(12, true); k.timeMode = 12; k.flow = 0.05; });
+    await sleep(300);
+    await p.evaluate(() => { const k = window.__ks; k.player.teleport(101.6, 9.5, Math.PI); k.nav.snapBehind(); });
+    await sleep(2600);
+    const n3 = await said(), fastOn = (await lec(p)).on;
+    R.ok('时辰走得太快、讲不完天就黑：不开讲，说放慢些再来', !fastOn && n3.some((t) => /时辰走得快/.test(t)), n3.join(' / '));
+    await p.evaluate(() => { const k = window.__ks; k.flow = 0; k.atmos.setHour(16.6, true); k.timeMode = 16.6; });
+    const on1 = await until(p, () => window.__lecture.on, null, 8000);
+    R.ok('放慢了（停着）就开讲', !!on1);
+    // 坐下听了几句，拨到夜里：散（不记修为、先生原路走开、自己起身出来）
+    await p.evaluate(() => { const L = window.__lecture; L.plan.skip += 14; window.__ks.enterAct('lecture'); });
+    await until(p, () => window.__ks.act?.id === 'lecture', null, 12000);
+    await p.evaluate(() => window.__ks.cmd('tag', 'seat3'));
+    await until(p, () => window.__ks.player.av.pose === 'sit', null, 20000);
+    const pts = await p.evaluate(() => window.__ks.mem.get('xiu', {}).pts ?? 0);
+    // 六句都「听」了，只差到问的那一刻
+    await p.evaluate(() => { const L = window.__lecture, ph = L.phase(); if (ph.kind === 'gather') L.plan.skip += ph.t1 - ph.t + 0.05; for (let i = 0; i < 6; i++) { L.heard.add(i); L.seatedLines.add(i); } });
+    await sleep(700);
+    const m0 = await at();
+    await p.evaluate(() => { const k = window.__ks; k.atmos.setHour(21, true); k.timeMode = 21; });
+    const off = await until(p, () => !window.__lecture.on && !!window.__ks.act?.state?.text?.includes('天晚了'), null, 4000);
+    await shotTo(p, 'night-dusk');
+    R.ok('讲到一半拨到夜里：这边散了，先生说天晚了', !!off);
+    await sleep(3000);
+    const m1 = await at();
+    const out = await until(p, () => !window.__ks.act && window.__ks.player.av.pose === 'stand', null, 25000);
+    R.ok('自己起身走出来', !!out);
+    R.ok('先生是从席上起身走开的（不是一下子没了）', !!m0 && !!m1 && Math.hypot(m1[0] - m0[0], m1[1] - m0[1]) > 1.5, `${m0} → ${m1}`);
+    const went = await until(p, () => !window.__lecture.masterAt(), null, 50000, 500);
+    R.ok('走完了才收走；夜里没有再来', !!went && !(await lec(p)).on);
+    R.ok('夜里散的这一讲没记修为', (await p.evaluate(() => window.__ks.mem.get('xiu', {}).pts ?? 0)) === pts);
+    // 讲完了也是走开的
+    await p.evaluate(() => { const k = window.__ks; window.__lecture.restUntil = 0; k.atmos.setHour(10, true); k.timeMode = 10; k.player.teleport(101.6, 9.5, Math.PI); k.nav.snapBehind(); });
+    await until(p, () => window.__lecture.on, null, 10000);
+    await p.evaluate(() => { const L = window.__lecture; L.plan.skip += 142.5 - L.tOf(L.plan); });
+    await until(p, () => !window.__lecture.plan, null, 6000);
+    const e0 = await at();
+    await sleep(2500);
+    const e1 = await at();
+    R.ok('讲完了先生起身走开', !!e0 && !!e1 && Math.hypot(e1[0] - e0[0], e1[1] - e0[1]) > 1, `${e0} → ${e1}`);
+    const errs = real(A.logs);
+    R.ok('夜里这一路没有报错', errs.length === 0, errs.slice(0, 2).join(' | '));
+    await A.ctx.close(); pages.splice(0);
+  }
+
+  // ———— 五之二、同游：园中是夜里 ————
+  if (want('pvpnight')) {
+    console.log('五之二、同游：园中是夜里');
+    await startRelay();
+    // 园中天时随甲（伦敦）：两页的钟都拨到伦敦的夜里十点、某一格开讲后三秒
+    const tz = 'Europe/London', SLOT = 10 * 60000, now = Date.now();
+    const londonHour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: 'numeric', hour12: false }).format(new Date()));
+    const off = (Math.floor((now + ((22 - londonHour + 24) % 24) * 3600000) / SLOT) + 1) * SLOT + 3000 - now;
+    const init = { fn: (o) => { const n0 = Date.now.bind(Date), D = Date; Date.now = () => n0() + o.off; void D; }, arg: { off } };
+    const url = `${APP}?auto=1&s=village&t=10&season=spring&w=clear&flow=0&q=mid&ws=${encodeURIComponent(WS)}`;
+    const PA = await openAt(browser, url, { w: 1280, h: 800 }, { tz, init, wait: 300 });
+    const PB = await openAt(browser, url, 'iphone', { tz, init, wait: 300 });
+    pages.push(PA, PB);
+    const a = PA.page, b = PB.page;
+    const online = (p) => until(p, () => { const t = window.__net; return t?.status === 'online' && [...t.remotes.values()].some((r) => r.seen) && t.ext; }, null, 25000);
+    R.ok('两页都连上了，各看见另一位', !!(await online(a)) && !!(await online(b)));
+    await a.evaluate(() => { const k = window.__ks; k.player.teleport(101.0, 9.0, Math.PI); k.nav.snapBehind(); });
+    await b.evaluate(() => { const k = window.__ks; k.player.teleport(103.0, 9.6, Math.PI); k.nav.snapBehind(); });
+    await sleep(3500);
+    let sa = await lec(a), sb = await lec(b);
+    const hours = await Promise.all([a, b].map((p) => p.evaluate(() => [!!window.__ks.shared, +window.__ks.atmos.hour.toFixed(2), +window.__ks.atmos.night.toFixed(2)])));
+    R.ok('园中是夜里：两边都不讲，先生不来，没有「听讲」的签', !sa.on && !sb.on && sa.group && sb.group && !sa.master && !sb.master && !(await a.evaluate(() => window.__ks.acts.lecture.on())), JSON.stringify(hours));
+    R.ok('下一讲说的是明早、夜里不讲（不约在夜里）', /^明早 07:00（夜里不讲）$/.test(await a.evaluate(() => window.__lecture.nextWhen() ?? '')), await a.evaluate(() => window.__lecture.nextWhen() ?? ''));
+    // 乙自己把天时拨成白天：跟着同一格听；甲那边还是夜里，不讲
+    const toDay = (p) => p.evaluate(() => { window.__net.setOwnSky(true); return new Promise((r) => setTimeout(() => { const k = window.__ks; k.setFlow(0); k.setTime(10); k.atmos.setHour(10, true); r(!k.shared); }, 400)); });
+    await toDay(b);
+    const bOn = await until(b, () => window.__lecture.on, null, 6000);
+    await sleep(800);
+    sa = await lec(a); sb = await lec(b);
+    const slot = await b.evaluate(() => Math.floor(Date.now() / 600000) % 1000000);
+    R.ok('乙拨成白天：跟着钟上这一格听（讲到哪也按钟上）；甲那边照旧不讲', !!bOn && sb.id === slot && sb.group && !sa.on && !sa.master, `格 ${sb.id}/${slot} 甲 ${sa.on}`);
+    await toDay(a);
+    const aOn = await until(a, () => window.__lecture.on, null, 6000);
+    await sleep(600);
+    sa = await lec(a); sb = await lec(b);
+    R.ok('甲也拨成白天：两位是同一讲，讲到同一处', !!aOn && sa.id === sb.id && sa.gua === sb.gua && JSON.stringify(sa.quiz) === JSON.stringify(sb.quiz) && Math.abs(sa.t - sb.t) < 1.5, `「${sa.gua}」${sa.t.toFixed(1)} / 「${sb.gua}」${sb.t.toFixed(1)}`);
+    await a.evaluate(() => window.__ks.enterAct('lecture')); await b.evaluate(() => window.__ks.enterAct('lecture'));
+    await until(a, () => window.__ks.act?.id === 'lecture', null, 12000); await until(b, () => window.__ks.act?.id === 'lecture', null, 12000);
+    await b.evaluate(() => window.__ks.cmd('tag', 'seat1'));
+    await sleep(100);
+    await a.evaluate(() => window.__ks.cmd('tag', 'seat1'));
+    await sleep(2000);
+    sa = await lec(a); sb = await lec(b);
+    R.ok('抢同一席：两边判得一样（先要的乙得）', sb.seats[1][0] === 'me' && sa.seats[1][0] === 'peer' && sa.my == null, `甲看 ${sa.seats[1].join('')}，乙看 ${sb.seats[1].join('')}`);
+    // 乙回到此刻（园中是夜里）：他那边散了，席让出来；甲照听
+    await b.evaluate(() => window.__net.setOwnSky(false));
+    const bOff = await until(b, () => !window.__lecture.on, null, 6000);
+    await until(b, () => !window.__ks.act, null, 25000);
+    await sleep(800);
+    sa = await lec(a); sb = await lec(b);
+    R.ok('乙回到园中的夜里：他那边散了、席让了出来，甲照听', !!bOff && !sb.on && sa.on && sa.seats[1][0] === 'free', `甲 ${sa.on} 席 ${sa.seats[1][0]}`);
+    const errs = [...real(PA.logs), ...real(PB.logs)];
+    R.ok('两页都没有报错', errs.length === 0, errs.slice(0, 2).join(' | '));
+    await PA.ctx.close(); await PB.ctx.close(); pages.splice(0);
+    await stopRelay();
   }
 
   // ———— 五、同游 ————

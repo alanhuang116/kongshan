@@ -20,6 +20,8 @@ export interface Act {
   spot: Spot;
   /** 离 spot 多近时可以做（默认 2.7 米） */
   radius?: number;
+  /** 画面上点到它身上也算点了这件事（牲口）：几个球 [x, y, z, 半径]，世界坐标。不给就只认标记 */
+  body?(): Array<[number, number, number, number]>;
   /** 给界面看的状态：step（第几步）、hint（一句提示）、count（计数）…… */
   state: Record<string, unknown>;
   enter(): void;

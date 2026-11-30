@@ -321,7 +321,7 @@ try {
     const cLock = await C.page.textContent('[data-testid=sky-lock]').catch(() => '');
     await C.page.click('[data-testid=weather-rain]').catch(() => {});
     const rained = await D.page.waitForFunction(() => window.__ks.atmos.weather === 'rain', null, { timeout: 8000 }).then(() => true, () => false);
-    R.ok('甲的天时页写着随你、天气能拨；拨了雨，乙那边也下起雨来', /此刻是你/.test(cLock ?? '') && rained, cLock ?? '');
+    R.ok('甲的天时页写着随你、天气能拨；拨了雨，乙那边也下起雨来', /此刻便是你/.test(cLock ?? '') && rained, cLock ?? '');
     await C.page.click('[data-testid=sheet-close]').catch(() => {});
     // 乙的天时页：写着随甲、那里快七个钟头；也能拨——拨了「夜」就是乙自己的天时（甲那边照旧），点「回到此刻」再随甲
     await D.page.click('[data-testid=key-when]');

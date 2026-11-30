@@ -162,14 +162,6 @@ export class SyncClient {
     return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : null;
   }
 
-  /** GET /health 里的 identity 开关：关着就整段跳过登录（不弹窗、不请求身份服务） */
-  async identityOn(): Promise<boolean> {
-    const out = await this.safe('/health', { method: 'GET' }, '读身份开关');
-    if ('ok' in out || out.status !== 200) return false;
-    const body = out.body as { identity?: unknown } | null;
-    return body?.identity === 'on';
-  }
-
   /**
    * GET /identity/session：这枚 SSO cookie 是谁。
    * 401 是常态（没登录过），不当错误；网络不通也按「没登录」处理，界面自己再去问。
@@ -249,6 +241,32 @@ export class SyncClient {
     }
     const code = (out.body as { error?: string } | null)?.error ?? `http_${out.status}`;
     console.debug('[anlewo-sync] 注册失败', out.status, code);
+    return { ok: false, status: out.status, code };
+  }
+
+  /**
+   * POST /identity/claim：凭 SSO cookie 把这台设备认领到当前登录的账号上（幂等）。
+   *
+   * 为什么要单独一条：免登录（六爻/知己登录过）和"先登录、后 /link"这两条路上，
+   * `/identity/login|signup` 里的绑定都赶在 sync_key 行建好之前，绑不上。
+   * 这里由客户端在 `/link` 之后补一次；失败只当"这一回没认领上"，下次开页面再来。
+   */
+  async claimIdentity(): Promise<RegisterResult> {
+    const out = await this.safe('/identity/claim', { method: 'POST', body: {}, credentials: 'same-origin' }, '认领存档');
+    if ('ok' in out) return out;
+    const body = out.body as Partial<LinkResult> | null;
+    if (out.status === 200 && body && typeof body.uid === 'string') {
+      return {
+        ok: true,
+        data: {
+          uid: body.uid,
+          status: (body.status ?? 'bound') as LinkResult['status'],
+          boundIdentity: body.boundIdentity ?? null,
+        },
+      };
+    }
+    const code = (out.body as { error?: string } | null)?.error ?? `http_${out.status}`;
+    console.debug('[anlewo-sync] 认领没成', out.status, code);
     return { ok: false, status: out.status, code };
   }
 

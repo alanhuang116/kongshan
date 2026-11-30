@@ -69,7 +69,7 @@ npm run dev
 | `REDIS_URL` | 否 | 空 | 只有限流/幂等的计数键。空或连不上 → 内存实现，服务照常 |
 | `PORT` | 否 | `3830` | |
 | `HOST` | 否 | `127.0.0.1` | 只听本机，由 Caddy 反代 |
-| `ANLEWO_CORS` | 否 | 两个正式站 | 逗号分隔，**与默认值求并集**；`localhost` / `127.0.0.1` / `::1` 的任意端口总是放行 |
+| `ANLEWO_CORS` | 否 | 两个正式站 | 逗号分隔，**与默认值求并集**；`localhost` / `127.0.0.1` / `::1` 的任意端口总是放行；TapTap 的 `*.tapimg.com` / `*.taptap.cn` / `*.taptap.com` 按**域后缀**总是放行（H5 包体的宿主子域由平台决定，精确枚举必漏） |
 | `IDENTITY_ENABLED` | 否 | `0` | `1` 才允许 `/userinfo` 那条路，也才开登录端点（`/identity/*`）；关着时统一 501 |
 | `IDENTITY_ISSUER` | 否 | 空 | 开了身份对接才必填；不写死 localhost |
 | `IDENTITY_CLIENT_ID` | 否 | `anlewo` | 登录用的 OAuth 客户端（identity `app-secrets` 里同名） |
@@ -112,13 +112,20 @@ npm run dev
 
 | 端点 | 说明 |
 | --- | --- |
-| `GET /health` | `{ok, db:"up"|"down", schema:{tables, payloadLimit}, redis:"up"|"memory", identity:"on"|"off"}`，不含任何配置值。`schema.tables` 是 `ok` 或 `missing:<表名逗号列表>`，`schema.payloadLimit` 是 `ok`/`missing`（V5 的 4MB 约束），`schema.payloadLimitBytes` 是**真上限**（库里的 CHECK 与服务端 `MAX_PAYLOAD_BYTES` 取小；库不通时为 `null`）——客户端拿它当自己的门槛，所以滚动发布中间态不会撞 413；库不通时三项都是 `down`/`null`。**`ok` 仍只看库通不通**：迁移没跑全时服务照样 200+`ok:true`，验收要看 `schema` |
-| `POST /link` | 匿名注册／确认还是我。行不存在 → 同一事务建 `identity_link(provider='anon', subject=uid)` + `sync_key(sha256(key))`，可选写 `device`；已存在 → 比对 `sha256(credential)`，不匹配 `401 bad_credential`。**唯一的例外**：link 行在、`sync_key` 行丢了（运维清理／从旧备份恢复），且该行 `created_at` 早于 10 分钟、又还没有任何存档 → 允许用请求里的新 key 受控重建（否则永久 401、静默不同步）。回 `{uid, status, boundIdentity}` |
+| `GET /health` | `{ok, db:"up"|"down", schema:{tables, payloadLimit, owner, multiDevice, payloadLimitBytes}, redis:"up"|"memory", identity:"on"|"off"}`，不含任何配置值。`schema.tables` 是 `ok` 或 `missing:<表名逗号列表>`，`schema.payloadLimit` 是 `ok`/`missing`（V5 的 4MB 约束），`schema.owner` 是 V7 的归属键（四个 `*_user_id_fkey` 都不在才 `ok`），`schema.multiDevice` 是 V6（`_subject_idx` 在、`_subject_uq` 不在），`schema.payloadLimitBytes` 是**真上限**（库里的 CHECK 与服务端 `MAX_PAYLOAD_BYTES` 取小；库不通时为 `null`）——客户端拿它当自己的门槛，所以滚动发布中间态不会撞 413；库不通时各项都是 `down`/`null`。**`ok` 仍只看库通不通**：迁移没跑全时服务照样 200+`ok:true`，验收要看 `schema` |
+| `POST /link` | 匿名注册／确认还是我。行不存在 → 同一事务建 `identity_link(provider='anon', subject=uid)` + `sync_key(sha256(key))`，可选写 `device`；已存在 → 比对 `sha256(credential)`，不匹配 `401 bad_credential`。**唯一的例外**：link 行在、`sync_key` 行丢了（运维清理／从旧备份恢复），且该行 `created_at` 早于 10 分钟、又还没有任何存档（`local_uid` 与 `identity_uid` 两个键都查） → 允许用请求里的新 key 受控重建（否则永久 401、静默不同步）。回 `{uid, status, boundIdentity}` |
 | `GET /save` | `200 {revision, payload, updatedAt}`；没有记录 → `204` |
 | `PUT /save` | `{payload, baseRevision, clientId?, snapshotBefore?}`。`baseRevision=0` 首发（`INSERT … ON CONFLICT DO NOTHING`），其余走 `UPDATE … WHERE revision=$base RETURNING`。0 行 → `409 conflict` + 服务端当前那一份。**`snapshotBefore:true` 时，覆盖前在同一个事务里先把被替换的那一版存进 `save_snapshot(reason='sync')`**——只在首轮对账（本地确有大改、要盖掉别的设备那一版）和冲突重推时用，常规 5 秒推送不写快照 |
 | `POST /ink` | `{pieceKey, chars, charTotal?}` → `piece_hash = sha256(pieceKey)`，按 `(user_id, piece_hash)` upsert |
 | `GET /ink?limit=20` | 最近若干篇的索引 `{pieceHash, pieceKey, charTotal, updatedAt}`，**不含 chars** |
-| `POST /identity/bind` | `{accessToken}`。开关关着 → `501 identity_disabled` 且**不发任何外网请求**；开着 → `/userinfo` 取 `user.id`，先写 `pre_bind` 快照，再改 link 那一行为 `provider='oidc'/status='bound'` |
+| `POST /identity/bind` | `{accessToken}`。开关关着 → `501 identity_disabled` 且**不发任何外网请求**；开着 → `/userinfo` 取 `user.id`，先写 `pre_bind` 快照，再改 link 那一行为 `provider='oidc'/status='bound'`，最后在同一事务里**认领**这台设备名下的档/笔迹/设备台账 |
+| `POST /identity/claim` | 凭 `yiwen_sso` cookie 认人 + `x-anlewo-uid`/`sync_key` 证明本机，幂等认领（内部同 `/identity/bind` 的 `bindLink`）。**没有它，"免登录"与"先登录后 /link"这两条路上的档永远停在匿名键上**：客户端在 `/link` 之后调一次，失败不影响本地。未登录 `401 not_logged_in` |
+
+**归属键 owner（V7 起）**：`anlewo_save` / `anlewo_save_snapshot` / `anlewo_ink` / `anlewo_device` 的 `user_id` 存的是 owner，不是设备 uid——
+`status='bound'` 时 = `identity_uid`（身份库 `users.user_id`，一个真实用户一份档），匿名期 = `local_uid`。
+服务端每次请求按 `anlewo_identity_link` 现算（`db.mjs` 的 `ownerOf`），**客户端协议没变**（仍只报 uid + `sync_key`），身份 id 不出服务端。
+认领规则只有一条：账户名下已有档就不动它，设备自己那份整版落 `save_snapshot(reason='pre_claim')` 后删行；
+账户名下没档就直接把主键换成 `identity_uid`（revision 不变）。`anlewo_sync_key` 仍按 `local_uid`——凭证属于设备，不属于人。
 
 其它：`404 not_found`、`405 method_not_allowed`、`415 bad_content_type`、`413 too_large`、
 `429 rate_limited`、`503 db_unavailable`、`504 upstream_timeout`、`500 internal`。
@@ -327,6 +334,17 @@ Redis 在 `101.43.155.108:36379`，**Redis 6.2.6 / standalone / CentOS 7（`Linu
 | **3** | `sync_key` 行还在 | 丢了 key、记得 uid | 冗余副本 | 服务端轮换 `key_hash`，客户端写回同 uid + 新 key |
 | **4** | 都在 | 都在 | 都在 | 不是恢复问题：查凭证形状/限流/体积（见下面几节） |
 
+> **V7 起 `anlewo_save.user_id` 是归属键，不一定等于 uid。** 已绑定统一身份的设备，档挂在
+> `yiwen_identity.users.user_id` 名下；下文 SQL 里的 `:'uid'` 在这种设备上要换成 `identity_uid`
+> （`anlewo_sync_key`、`anlewo_identity_link` 仍按 `local_uid`）。查之前先看它挂在哪：
+>
+> ```sql
+> SELECT l.local_uid, l.identity_uid, l.status,
+>        (SELECT revision FROM anlewo_save s WHERE s.user_id = l.local_uid)     AS rev_on_device,
+>        (SELECT revision FROM anlewo_save s WHERE s.user_id = l.identity_uid) AS rev_on_identity
+>   FROM anlewo_identity_link l WHERE l.local_uid = :'uid';
+> ```
+
 #### 情况 1：服务端丢了 `anlewo_sync_key` 行，客户端还握着 id
 
 客户端会用自己的 key 重新注册，首轮对账走 `push-first` 把本地那份推上来。删之前先留证：
@@ -334,15 +352,21 @@ Redis 在 `101.43.155.108:36379`，**Redis 6.2.6 / standalone / CentOS 7（`Linu
 ```sql
 SELECT revision, payload, updated_at FROM anlewo_save WHERE user_id = :'uid';
 
-BEGIN;  -- 必须按外键反序，否则 ON DELETE RESTRICT 会挡在半路
+BEGIN;
+-- V7 之后 save/ink/device 上指向 link(local_uid) 的外键都已删掉，这一段不再被外键保护。
+-- 先确认这条 link 还是匿名（没绑账号）：绑过的话，删 link 会让身份名下的档再也解析不到，
+-- 那种情况请走"情况 3"换 key_hash，不要删行。
 DELETE FROM anlewo_save_snapshot WHERE user_id    = :'uid';
 DELETE FROM anlewo_ink           WHERE user_id    = :'uid';
 DELETE FROM anlewo_device        WHERE user_id    = :'uid';
 DELETE FROM anlewo_save          WHERE user_id    = :'uid';
 DELETE FROM anlewo_sync_key      WHERE local_uid  = :'uid';
-DELETE FROM anlewo_identity_link WHERE local_uid  = :'uid';
+DELETE FROM anlewo_identity_link WHERE local_uid  = :'uid' AND status = 'anonymous' AND identity_uid IS NULL;
 COMMIT;
 ```
+
+> 删完先回读：`SELECT count(*) FROM anlewo_identity_link WHERE local_uid = :'uid';` 必须是 0。
+> 若不是 0，说明这条设备绑过账号（或状态不是 anonymous），上面那行**故意没删**它——不要重试，改走情况 3。
 
 > 删完客户端下次开页面会用**同一个 uid** 重新注册，拿到指定的 key 行（新哈希），再把本地整包推上来。
 

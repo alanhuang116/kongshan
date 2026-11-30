@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { U } from '../ink/ink';
 import { Painter } from '../ink/painter';
+import { Beat, Pace, ladder, type Level } from './pace';
 
 export type Tier = 'low' | 'mid' | 'high';
 export interface Quality {
@@ -38,6 +39,13 @@ export function detectQuality(force?: string | null): Quality {
   return { tier, mobile, ...T[tier] };
 }
 
+/** 这台设备稳在梯子的哪一级（只跟设备走，不进存档） */
+const PACE_KEY = 'anlewo:pace:v1';
+/** 显存不够、画布在眼前被收走过：往后（五天内）像素比、多重采样至多到哪里 */
+const ROOF_KEY = 'anlewo:pace:roof';
+/** 回到前台多久以后被收走，才算是显存不够（手机切到后台久了，回来时也会收走，那不算） */
+const SEEN = 5000;
+
 export interface Pointer { id: number; x: number; y: number; nx: number; ny: number; dx: number; dy: number; down: boolean; t0: number; x0: number; y0: number; moved: number; type: string }
 export interface InputHandler {
   down?(p: Pointer, e: PointerEvent): void;
@@ -48,6 +56,14 @@ export interface InputHandler {
   /** 鼠标没按下时的移动 */
   hover?(p: Pointer, e: PointerEvent): void;
   wheel?(dy: number, e: WheelEvent): void;
+}
+
+function readRoof(): { dpr: number; msaa: number } | null {
+  try {
+    const o = JSON.parse(localStorage.getItem(ROOF_KEY) ?? 'null') as { dpr?: number; msaa?: number; at?: number } | null;
+    if (o && o.dpr! >= 1 && o.msaa! >= 1 && Date.now() - (o.at ?? 0) < 5 * 864e5) return { dpr: o.dpr!, msaa: o.msaa! };
+  } catch { /* 读不到就当没有 */ }
+  return null;
 }
 
 export class World {
@@ -71,8 +87,18 @@ export class World {
   size = new THREE.Vector2(1, 1);
   /** 头几帧各花了多久（[逻辑, 绘制] 毫秒）：看启动时卡在哪 */
   first: Array<[number, number]> = [];
-  private raf = 0; private last = 0; private acc = 0; private running = false;
-  private dprNow: number; private slow = 0; private fast = 0;
+  private raf = 0; /** 上一回动笔、上一回被叫到是什么时候 */ private last = 0; private lastRaf = 0; private running = false;
+  private dprNow: number;
+  /** 清晰度与帧率的起落；屏幕一拍多长 */
+  pace: Pace;
+  private beat = new Beat();
+  /** 要重新量画布：下一帧动笔之前再改（见 askResize） */
+  private sizeDirty = false;
+  /** 显存不够时压下来的上限 */
+  private roof: { dpr: number; msaa: number } | null = null;
+  /** 显卡的画布此刻被系统收走了（见 guardContext）；收走好一阵还没要回来时叫一声 */
+  lost = false;
+  onLost: (() => void) | null = null;
   private ptr = new Map<number, Pointer>();
   private ro: ResizeObserver;
   onResize: Array<(w: number, h: number) => void> = [];
@@ -86,24 +112,42 @@ export class World {
     r.toneMapping = THREE.NoToneMapping;
     r.info.autoReset = false;
     r.setClearColor(U.uPaper.value, 1);
-    this.dprNow = Math.min(window.devicePixelRatio || 1, q.dpr);
+    this.roof = readRoof();
+    this.pace = this.makePace();
+    this.dprNow = this.pace.level.dpr;
     r.setPixelRatio(this.dprNow);
     this.painter = new Painter(r, q.msaa);
+    this.painter.setSamples(this.pace.level.msaa);
     this.camera.position.set(0, 1.7, 30);
     this.scene.add(this.camera);
-    this.ro = new ResizeObserver(() => this.resize());
+    // 一帧要画三四回（设色、罩染……），物件的位置只在动笔前统一算一回（render 里），不让每回都从头算一遍
+    this.scene.matrixWorldAutoUpdate = false;
+    this.ro = new ResizeObserver(() => this.askResize());
     this.ro.observe(canvas.parentElement ?? canvas);
     this.resize();
     this.bind();
     this.settleOnRotate();
+    this.guardContext();
   }
 
+  /**
+   * 画布该换尺寸了（容器变了：地址栏收放、转屏；清晰度变了）。不能当场换：一换尺寸画布就清空，而这一帧多半已经画完了，
+   * 屏上就闪一下空白。记下来，等下一帧动笔之前再换，换完接着就画。还没开始画的时候（开场前）当场换。
+   */
+  askResize() {
+    if (!this.running) { this.resize(); return; }
+    const el = this.canvas.parentElement ?? this.canvas;
+    if (el.clientWidth !== this.size.x || el.clientHeight !== this.size.y) this.sizeDirty = true;
+  }
+  /** 当场换画布的尺寸（换完要接着画，不然是空的；平时用 askResize） */
   resize() {
+    this.sizeDirty = false;
     const el = this.canvas.parentElement ?? this.canvas;
     const w = Math.max(1, el.clientWidth), h = Math.max(1, el.clientHeight);
     this.size.set(w, h);
-    this.renderer.setPixelRatio(this.dprNow);
-    this.renderer.setSize(w, h, false);
+    // 一样大就不碰它（给画布同一个数也会把它清空）；像素比与尺寸一次换好，画布只重开一回
+    const bw = Math.floor(w * this.dprNow), bh = Math.floor(h * this.dprNow);
+    if (this.canvas.width !== bw || this.canvas.height !== bh || this.renderer.getPixelRatio() !== this.dprNow) this.renderer.setDrawingBufferSize(w, h, this.dprNow);
     this.canvas.style.width = '100%'; this.canvas.style.height = '100%';
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -121,7 +165,7 @@ export class World {
     const settle = () => {
       try { if (window.scrollX || window.scrollY) window.scrollTo(0, 0); } catch { /* 无妨 */ }
       const el = this.canvas.parentElement ?? this.canvas;
-      if (Math.abs(el.clientWidth - this.size.x) > 0.5 || Math.abs(el.clientHeight - this.size.y) > 0.5) this.resize();
+      if (Math.abs(el.clientWidth - this.size.x) > 0.5 || Math.abs(el.clientHeight - this.size.y) > 0.5) this.askResize();
     };
     const burst = () => {
       for (const t of this.settleTimers) clearTimeout(t);
@@ -136,37 +180,92 @@ export class World {
   }
 
   /**
-   * 画面太慢就降一点清晰度，宽裕了再升回来。手机默认定得高（见 detectQuality），这里是兜底：
-   * 平均一帧超过 26 毫秒（不到四十帧）攒到九十帧就降一成半；手机上最低到 0.85 倍（再低就糊得看不清字画），电脑到 0.7。
-   * 一帧不到 13 毫秒攒到六百帧（约十秒）升一成，升到上限为止
+   * 清晰度与帧率的那架梯子（core/pace.ts），按这一档画质、这块屏排好；这台设备上回稳在哪一级，就从哪一级起
+   *（存在本机，五天内、同一架梯子才算；上回是被系统锁在三十帧的不算数，还从最高处起）。
    */
-  private adapt(ms: number) {
-    this.frameMs += (ms - this.frameMs) * 0.05;
-    const cap = Math.min(window.devicePixelRatio || 1, this.quality.dpr), floor = this.quality.mobile ? 0.85 : 0.7;
-    if (this.frameMs > 26) { this.slow++; this.fast = 0; } else if (this.frameMs < 13) { this.fast++; this.slow = 0; } else { this.slow = this.fast = 0; }
-    if (this.slow > 90 && this.dprNow > floor) { this.dprNow = Math.max(floor, this.dprNow * 0.85); this.slow = 0; this.resize(); }
-    else if (this.fast > 600 && this.dprNow < cap) { this.dprNow = Math.min(cap, this.dprNow * 1.12); this.fast = 0; this.resize(); }
+  private makePace(from0 = false): Pace {
+    const q = this.quality, roof = this.roof, cap = Math.min(window.devicePixelRatio || 1, q.dpr, roof?.dpr ?? Infinity);
+    const levels: Level[] = ladder({ cap, mobile: q.mobile, msaa: Math.min(q.msaa, roof?.msaa ?? Infinity), saver: q.mobile && q.tier === 'low' });
+    const sig = levels.map((l) => `${l.dpr}/${l.fps}/${l.msaa}`).join(' ');
+    let start = 0;
+    if (!from0) try {
+      const o = JSON.parse(localStorage.getItem(PACE_KEY) ?? 'null') as { sig?: string; i?: number; at?: number } | null;
+      if (o?.sig === sig && Number.isInteger(o.i) && Date.now() - (o.at ?? 0) < 5 * 864e5) start = o.i as number;
+    } catch { /* 读不到就从头来 */ }
+    return new Pace({
+      levels, mobile: q.mobile, start,
+      settled: (i, locked) => { try { localStorage.setItem(PACE_KEY, JSON.stringify({ sig, i: locked ? 0 : i, at: Date.now() })); } catch { /* 存不下就算了 */ } },
+    }, performance.now());
   }
-  /** 清晰度的上限换了（「声与画」里选了画质）：当场换成新的上限，之后照旧随快慢起落 */
-  setDprCap(dpr: number) {
-    this.quality = { ...this.quality, dpr };
-    this.dprNow = Math.min(window.devicePixelRatio || 1, dpr);
-    this.slow = this.fast = 0;
-    this.resize();
+  /** 照梯子的这一级来：多重采样、像素比都在下一帧动笔前换 */
+  private take(l: Level) {
+    this.painter.setSamples(l.msaa);
+    if (l.dpr !== this.dprNow) { this.dprNow = l.dpr; if (this.running) this.sizeDirty = true; else this.resize(); }
   }
-  /** 此刻的像素比（测试看清晰度落在几倍） */
+  /**
+   * 显卡的画布会被系统收走（显存吃紧、切到后台久了）：three.js 自己会要回来、把画重新铺上，这一阵人看到的是一片白。
+   * 手机上，人正看着时被收走的，多半是显存不够：照原样铺回来很快又会被收走，就是一闪一闪。所以比那一级再省一档，
+   * 往后（五天内）也不画到它上头去。过了几秒还要不回来（浏览器不肯再给），就叫一声 onLost，告诉人重新打开。
+   */
+  private guardContext() {
+    let seen = document.hidden ? Infinity : performance.now(), short = false, timer = 0;
+    document.addEventListener('visibilitychange', () => { seen = document.hidden ? Infinity : performance.now(); });
+    this.canvas.addEventListener('webglcontextlost', () => {
+      this.lost = true;
+      short = this.quality.mobile && performance.now() - seen > SEEN;
+      clearInterval(timer);
+      timer = window.setInterval(() => { if (!document.hidden) this.onLost?.(); }, 6000);
+    });
+    this.canvas.addEventListener('webglcontextrestored', () => {
+      this.lost = false;
+      clearInterval(timer);
+      this.pace.resume(performance.now());
+      if (short) this.spare();
+      short = false;
+    });
+  }
+  /** 显存不够：上限压到比此刻这一级再省一档（先减多重采样，再减像素，到一倍为止），记在本机 */
+  private spare() {
+    const l = this.pace.level;
+    if (l.msaa <= 2 && l.dpr <= 1) return;
+    this.roof = { dpr: l.msaa > 2 ? l.dpr : Math.max(1, Math.round(l.dpr * 88) / 100), msaa: Math.min(2, l.msaa) };
+    try { localStorage.setItem(ROOF_KEY, JSON.stringify({ ...this.roof, at: Date.now() })); } catch { /* 存不下就算了 */ }
+    const p = this.makePace(true);
+    if (l.fps) p.i = Math.max(0, p.levels.findIndex((v) => v.fps === l.fps));
+    this.pace = p;
+    this.take(p.level);
+  }
+  /** 「声与画」里选了画质：换一架梯子，从最高一级起（草木、笔触图集要重开一回才跟着换）；人自己选的，先前压下来的上限也放开 */
+  setQuality(q: Quality) {
+    this.quality = { ...this.quality, dpr: q.dpr, tier: q.tier };
+    this.roof = null;
+    try { localStorage.removeItem(ROOF_KEY); } catch { /* 无妨 */ }
+    this.pace = this.makePace(true);
+    this.take(this.pace.level);
+  }
+  /** 此刻的像素比；一秒大约画几帧（「声与画」里写着，有人说卡时好对照） */
   get pixelRatio() { return this.dprNow; }
+  get fps() { return Math.round(1000 / Math.max(1, this.frameMs)); }
+  /** 两回动笔之间至少隔多久（毫秒，0 不限）：做静的事自己要的、梯子那一级要的；手机上一百二十赫兹的屏按六十帧画，省一半 */
+  private gap() {
+    const q = this.quality, f = this.pace.level.fps;
+    let g = this.fpsCap > 0 ? 1000 / this.fpsCap : 0;
+    if (f) g = Math.max(g, 1000 / f);
+    if (q.mobile && this.beat.ms < 9.5) g = Math.max(g, 1000 / 60);
+    return g;
+  }
 
   private frame = (now: number) => {
     if (!this.running) return;
     this.raf = requestAnimationFrame(this.frame);
-    const raw = (now - this.last) / 1000;
-    if (this.fpsCap > 0) {
-      this.acc += raw; this.last = now;
-      if (this.acc < 1 / this.fpsCap - 0.002) return;
-    }
-    const dt = Math.max(0, Math.min(0.1, this.fpsCap > 0 ? this.acc : raw));
-    this.acc = 0; this.last = now;
+    this.beat.push(now - this.lastRaf); this.lastRaf = now;
+    const since = now - this.last, gap = this.gap();
+    // 差不到半拍就算到了（不然总是多等一拍）
+    if (gap > 0 && since < gap - Math.min(4, this.beat.ms * 0.45)) return;
+    this.last = now;
+    const dt = Math.max(0, Math.min(0.1, since / 1000));
+    // 画布要换尺寸：这时换，换完这一帧接着就画（画完了再换，屏上会闪一下空白）
+    if (this.sizeDirty) this.resize();
     this.time += dt;
     U.uTime.value = this.time;
     const t0 = this.first.length < 4 ? performance.now() : 0;
@@ -174,7 +273,10 @@ export class World {
     const t1 = this.first.length < 4 ? performance.now() : 0;
     this.render();
     if (this.first.length < 4) this.first.push([Math.round(t1 - t0), Math.round(performance.now() - t1)]);
-    if (raw < 0.25) this.adapt(raw * 1000);
+    if (since < 250) this.frameMs += (since - this.frameMs) * 0.05;
+    // 做静的事自己锁着帧的时候、画布被收走的时候不看快慢
+    if (this.fpsCap > 0 || this.lost) this.pace.resume(now);
+    else { const l = this.pace.frame(since, now); if (l) this.take(l); }
   };
 
   /** 上一帧画了多少三角形、多少次绘制 */
@@ -184,6 +286,7 @@ export class World {
     this.stats.tris = r.info.render.triangles; this.stats.calls = r.info.render.calls;
     r.info.reset();
     for (const f of this.pre) f(r);
+    this.scene.updateMatrixWorld();
     this.painter.fade = this.fade;
     this.painter.render(this.scene, this.camera);
   }
@@ -191,7 +294,7 @@ export class World {
   /** 开场前把着色器都编好 */
   compile() { return this.painter.compile(this.scene, this.camera); }
 
-  start() { if (this.running) return; this.running = true; this.last = performance.now(); this.raf = requestAnimationFrame(this.frame); }
+  start() { if (this.running) return; this.running = true; this.last = this.lastRaf = performance.now(); this.pace.resume(this.last); this.raf = requestAnimationFrame(this.frame); }
   stop() { this.running = false; cancelAnimationFrame(this.raf); }
 
   // —— 指针 ——
@@ -229,6 +332,8 @@ export class World {
     };
     c.addEventListener('pointerup', end);
     c.addEventListener('pointercancel', end);
+    // 手指一碰画面就把系统自己的手势（选字、放大镜、双击放大、长按的菜单）拦下：指针事件照常来
+    c.addEventListener('touchstart', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
     c.addEventListener('wheel', (e) => { this.input?.wheel?.(e.deltaY, e); }, { passive: true });
     c.addEventListener('contextmenu', (e) => e.preventDefault());
   }

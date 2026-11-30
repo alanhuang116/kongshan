@@ -12,7 +12,7 @@ import type { Voice } from './engine';
 import { bubble, burst, creak, grain, hiss, mode, plateau, reson, tap, voiced, wobble } from './kit';
 import { chip, cuckooSong, playSong, type El } from './song';
 import type { Shot } from './types';
-import { clamp, lerp, rand } from './util';
+import { clamp, lerp, rand, sinT } from './util';
 
 // ———————————————————————————— 禽畜 ————————————————————————————
 /** 母鸡的一声「咯」；long 是下蛋之后那一声拖长的「哒——」 */
@@ -390,15 +390,20 @@ export const VILLAGE_SHOTS: Pick<Record<Shot, Fn>, 'rooster' | 'hen' | 'chick' |
    * 两面鼓皮音高差一点；每一下是鼓皮很短的一声（略往下滑）加小槌的一点「嗒」。十来下直接算进一段波形里。
    */
   rattle(v) {
-    const a = 0.2 * (0.5 + 0.7 * v.vel), p = v.pitch * rand(0.94, 1.06), d = clamp(v.dur ?? rand(0.6, 1), 0.3, 2.5), sr = v.ctx.sampleRate, TAU = Math.PI * 2;
+    const a = 0.2 * (0.5 + 0.7 * v.vel), p = v.pitch * rand(0.94, 1.06), d = clamp(v.dur ?? rand(0.6, 1), 0.3, 2.5), sr = v.ctx.sampleRate;
     const len = Math.floor(sr * (d + 0.25)), b = v.ctx.createBuffer(1, len, sr), x = b.getChannelData(0), heads = [rand(400, 450) * p, rand(470, 530) * p];
+    // 几样衰减都是每个样本乘一个数（不逐个样本算指数），正弦查表
+    const fade = (s: number) => Math.exp(-1 / (s * sr)), kA = fade(0.02), kB = fade(0.012), kC = fade(0.003), kD = fade(0.004), rise = sr * 0.0015;
     const hit = (at: number, f: number, g: number) => {
-      const i0 = Math.floor(at * sr), m = Math.min(len - i0, Math.floor(sr * 0.14)), tick = rand(2300, 2900);
-      let ph = 0, ph2 = 0;
+      const i0 = Math.floor(at * sr), m = Math.min(len - i0, Math.floor(sr * 0.14)), inc = f / sr, tick = rand(2300, 2900) / sr;
+      let ph = 0, eA = 1, eB = 1, eC = 1, eD = 1;
       for (let j = 0; j < m; j++) {
-        const u = j / sr, fj = f * (1 + 0.12 * Math.exp(-u / 0.012));
-        ph += (TAU * fj) / sr; ph2 += (TAU * fj * 1.59) / sr;
-        x[i0 + j] += g * Math.min(1, j / (sr * 0.0015)) * (Math.sin(ph) * Math.exp(-u / 0.02) + 0.35 * Math.sin(ph2) * Math.exp(-u / 0.012) + 0.18 * Math.sin(TAU * tick * u) * Math.exp(-u / 0.003) + 0.25 * (Math.random() * 2 - 1) * Math.exp(-u / 0.004));
+        ph += inc * (1 + 0.12 * eB);
+        let s = sinT(ph) * eA + 0.35 * sinT(ph * 1.59) * eB;
+        if (eC > 1e-4) { s += 0.18 * sinT(tick * j) * eC; eC *= kC; }
+        if (eD > 1e-4) { s += 0.25 * (Math.random() * 2 - 1) * eD; eD *= kD; }
+        x[i0 + j] += g * (j < rise ? j / rise : 1) * s;
+        eA *= kA; eB *= kB;
       }
     };
     for (let at = 0, period = rand(0.15, 0.18); at < d; at += period * rand(0.92, 1.1)) {

@@ -37,8 +37,8 @@ export function create(k: Anlewo): Act {
   const handle = () => handleDir(sky.star(6));
   const emit = () => {
     const n = found.slice(0, 7).filter(Boolean).length;
-    act.state = step === 0 ? { kind: 'dipper', title: '认北斗', hint: `先找勺子：七颗亮星，一颗一颗点出来（${n} / 7）`, count: n, total: 7 }
-      : step === 1 ? { kind: 'dipper', title: '认北斗', hint: '斗口两星——天璇到天枢——连起来，往前延长五倍，那里是北极星。点一点它' }
+    act.state = step === 0 ? { kind: 'dipper', title: '认北斗', hint: `先找勺子。七颗亮星，逐一点出（${n} / 7）`, count: n, total: 7 }
+      : step === 1 ? { kind: 'dipper', title: '认北斗', hint: '斗口两星，自天璇连到天枢，再往前延长五倍，便是北极星。点一点它' }
         : { kind: 'dipper', title: '认北斗', text: `此刻斗柄指${handle()}。\n${QUOTE.text}`, source: QUOTE.source, choices: [{ id: 'done', label: '毕' }], done: true };
     k.emitAct();
   };

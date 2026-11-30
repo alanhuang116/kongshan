@@ -42,7 +42,7 @@ export function create(k: Anlewo): Act | null {
   const ready = (hint?: string) => {
     phase = 'ready'; Lk = 0; el = 0; T = 0; payout = false;
     wind(dir);
-    set({ title: '放纸鸢', hint: hint ?? `风从${fromWord(dir.x, dir.z)}来，迎着风跑起来，够劲了按住「放」`, meter: { v: 0, lo: 0.62, hi: 1, label: '风' }, hold: { id: 'let', label: '放' }, keys: keysFly, choices: [{ id: 'done', label: '罢' }] });
+    set({ title: '放纸鸢', hint: hint ?? `风自${fromWord(dir.x, dir.z)}来。迎风跑起，风到朱处便按住「放」`, meter: { v: 0, lo: 0.62, hi: 1, label: '风' }, hold: { id: 'let', label: '放' }, keys: keysFly, choices: [{ id: 'done', label: '罢' }] });
     k.nav.setPose(null);
   };
 
@@ -108,7 +108,7 @@ export function create(k: Anlewo): Act | null {
     if (rel < 11 * 0.62) {
       flopT = 1;
       sfx(k, 'kiteFall', { vel: 0.3 });
-      put({ hint: '风不够，纸鸢扑了一下又落回手里。再跑快些' }, true);
+      put({ hint: '风力不足，纸鸢一扑又落回手里，再跑快些' }, true);
       return;
     }
     phase = 'fly'; Lk = 5; el = 0.45; lat = 0; T = 0.5; payout = true;
@@ -116,7 +116,7 @@ export function create(k: Anlewo): Act | null {
     sfx(k, 'flutter', { vel: 0.5 });
     cam.pos.copy(k.world.camera.position); cam.look.copy(kp);
     k.nav.setPose(cam, 1.6);
-    set({ title: '放纸鸢', hint: '起去了！拽得紧就放线', meter: { v: T, lo: 0.36, hi: 0.78, label: '劲' }, hold: { id: 'let', label: '放' }, keys: keysFly, choices: [{ id: 'reel', label: '收线' }, { id: 'done', label: '罢' }] });
+    set({ title: '放纸鸢', hint: '上天了！拽得紧便放线', meter: { v: T, lo: 0.36, hi: 0.78, label: '劲' }, hold: { id: 'let', label: '放' }, keys: keysFly, choices: [{ id: 'reel', label: '收线' }, { id: 'done', label: '罢' }] });
   }
   function fly(dt: number) {
     // 拽劲：风对纸鸢的相对快慢（放线时它往后退，相对的风小了）
@@ -133,7 +133,7 @@ export function create(k: Anlewo): Act | null {
     best = Math.max(best, high);
     snapT = T > 0.95 ? snapT + dt : Math.max(0, snapT - dt);
     k.events.loop?.('kiteWind', clamp(0.3 + 0.7 * T) * smooth(2, 12, Lk));
-    const word = T > 0.86 ? '拽得太紧了，放线！' : T < 0.28 ? '松了，要栽下来——别放线，迎着风走几步' : Lk >= 110 ? '线放到头了' : high > 45 ? '高得只剩天上一点' : '稳在风里';
+    const word = T > 0.86 ? '拽得太紧，快放线！' : T < 0.28 ? '线松了要栽，莫再放，迎风走几步' : Lk >= 110 ? '线放到头了' : high > 45 ? '高入天际，只剩一点' : '稳在风里';
     put({ meter: { v: clamp(T), lo: 0.36, hi: 0.78, label: '劲' }, hold: { id: 'let', label: '放', v: Lk / 110 }, hint: `${word}（约${cnNum(Math.round(high))}米高）` });
     if (snapT > 0.7) {
       // 线断了：纸鸢顺风飘走
@@ -141,7 +141,7 @@ export function create(k: Anlewo): Act | null {
       lostV.copy(dir).multiplyScalar(4).setY(1.2);
       sfx(k, 'snap', { vel: 0.6 }); k.events.loop?.('kiteWind', 0);
       record(true);
-      set({ title: '放纸鸢', text: `线断了，纸鸢顺着风飘远了。断之前飞到${cnNum(Math.round(best))}米上下。`, choices: [{ id: 'again', label: '再糊一只' }, { id: 'done', label: '罢' }], done: true });
+      set({ title: '放纸鸢', text: `线断了，纸鸢随风远去。断线前飞到${cnNum(Math.round(best))}米上下。`, choices: [{ id: 'again', label: '再糊一只' }, { id: 'done', label: '罢' }], done: true });
       best = 0;
     } else if (el <= 0.02) {
       phase = 'fallen'; line.mesh.visible = false; k.events.loop?.('kiteWind', 0);
@@ -151,7 +151,7 @@ export function create(k: Anlewo): Act | null {
   }
   function finish() {
     record(false);
-    set({ title: '放纸鸢', text: `收回来了。最高的时候，离地${cnNum(Math.round(best))}米上下${best > 45 ? '，只剩天上一点' : ''}。`, choices: [{ id: 'again', label: '再放一回' }, { id: 'done', label: '罢' }], done: true });
+    set({ title: '放纸鸢', text: `收回来了。最高时离地${cnNum(Math.round(best))}米上下${best > 45 ? '，只剩天上一点' : ''}。`, choices: [{ id: 'again', label: '再放一回' }, { id: 'done', label: '罢' }], done: true });
     best = 0;
   }
   function record(snapped: boolean) {
@@ -159,8 +159,8 @@ export function create(k: Anlewo): Act | null {
     const r = playGet<{ n?: number; best?: number; lost?: number }>(k, 'kite', {});
     const better = h > (r.best ?? 0);
     playSet(k, 'kite', { ...r, n: (r.n ?? 0) + 1, best: Math.max(r.best ?? 0, h), lost: (r.lost ?? 0) + (snapped ? 1 : 0) });
-    k.log({ kind: 'play', text: snapped ? `放纸鸢，线断了（飞到${cnNum(h)}米）` : `放纸鸢，飞到${cnNum(h)}米高` });
-    if (better && (r.best ?? 0) > 0) k.note(`纸鸢放得比以往都高（${cnNum(h)}米）`);
+    k.log({ kind: 'play', text: snapped ? `放纸鸢，飞到${cnNum(h)}米，线断了` : `放纸鸢，飞到${cnNum(h)}米高` });
+    if (better && (r.best ?? 0) > 0) k.note(`纸鸢放到${cnNum(h)}米，高过往日`);
   }
 
   // —— 每帧：纸鸢、纸尾、线、手、镜头 ——

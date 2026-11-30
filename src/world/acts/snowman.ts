@@ -82,7 +82,7 @@ export function create(k: Anlewo): Act | null {
   const rollQ = new THREE.Quaternion(), dq = new THREE.Quaternion();
   const steps = ['滚底座', '滚身子', '捏头', '收拾'];
   const MAX = [0.46, 0.33, 0.21];
-  const hint = () => phase === 'roll0' ? (r < 0.3 ? '推着雪球走，越滚越大' : '够大了，可以立住了') : phase === 'roll1' ? (r < 0.2 ? '再滚一个小些的' : built && Math.hypot(ballP.x - built.x, ballP.z - built.z) > 1.4 ? '推到底座跟前去' : '可以叠上去了') : '';
+  const hint = () => phase === 'roll0' ? (r < 0.3 ? '推着雪球走，越滚越大' : '够大了，立得住') : phase === 'roll1' ? (r < 0.2 ? '再滚一个小些的' : built && Math.hypot(ballP.x - built.x, ballP.z - built.z) > 1.4 ? '推到底座跟前' : '能叠上去了') : '';
   const choicesFor = () => {
     if (phase === 'roll0') return [{ id: 'stand', label: '立住', main: true, off: r < 0.3, sub: r < 0.3 ? '还小' : undefined }, { id: 'done', label: '罢' }];
     if (phase === 'roll1') { const near = !!built && Math.hypot(ballP.x - built.x, ballP.z - built.z) < 1.4; return [{ id: 'stack', label: '叠上去', main: true, off: r < 0.2 || !near }, { id: 'done', label: '罢' }]; }
@@ -166,7 +166,7 @@ export function create(k: Anlewo): Act | null {
     if (full) {
       phase = 'done';
       const h = built.r[0] * 1.7 + built.r[1] * 1.75 + built.r[2] * 2;
-      set({ title: '堆雪人', text: `院里立起一个雪人，${h > 1.2 ? '快齐胸高' : '半人来高'}${built.hat ? '，戴着小斗笠' : ''}${built.twigs ? '，两根树枝伸着' : ''}。天晴了、过几天，它就慢慢化了。`, steps, step: 4, choices: [{ id: 'done', label: '拍拍手上的雪' }], done: true });
+      set({ title: '堆雪人', text: `院里立起一个雪人，${h > 1.2 ? '快齐胸高' : '半人来高'}${built.hat ? '，戴着小斗笠' : ''}${built.twigs ? '，两根树枝伸着' : ''}。过几日天晴，便要化了。`, steps, step: 4, choices: [{ id: 'done', label: '拍拍手上的雪' }], done: true });
     }
     showMan();
   }

@@ -16,7 +16,7 @@ import { Phrases } from './Title';
  */
 type Sex = 'm' | 'f';
 const SEX: Array<{ id: Sex; name: string; i: 0 | 1 }> = [{ id: 'm', name: '郎君', i: 0 }, { id: 'f', name: '娘子', i: 1 }];
-const WORDS = { title: '来客', line: '邵先生出门访友去了，安乐窝暂托你照看。', hint: '点一位，看看衣着', name: '雅号', reroll: '换一个', back: '回到题名' };
+const WORDS = { title: '来客', line: '邵先生访友未归，安乐窝暂托你照看。', hint: '点一位，看看衣着', name: '雅号', reroll: '换一个', back: '回到题名' };
 
 const css = (c: readonly number[] | undefined) => (c ? `rgb(${Math.round(255 * c[0])}, ${Math.round(255 * c[1])}, ${Math.round(255 * c[2])})` : 'transparent');
 const label = () => { const tg = getTogether(); return tg ? nameOf(tg.me.n) : ''; };

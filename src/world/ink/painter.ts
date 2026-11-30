@@ -20,6 +20,7 @@ varying vec2 vUv;
 vec3 nrm(vec4 a) { vec2 n = a.xy * 2.0 - 1.0; return vec3(n, sqrt(max(0.0, 1.0 - dot(n, n)))); }
 // 钉在物上的起伏；远处按距离一级一级放大（两级之间过渡），不然缩成一片杂点
 float lod3(vec3 wa, float fr, float f, float o) { return mix(in3(wa * f + o), in3(wa * 0.5 * f + o), fr); }
+vec2 lod32(vec3 wa, float fr, float f, float o) { return mix(in32(wa * f + o), in32(wa * 0.5 * f + o), fr); }
 vec3 worldAt(vec2 uv, float d) {
   vec4 v = uProjInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
   return (uCamWorld * vec4(v.xyz / v.w, 1.0)).xyz;
@@ -33,7 +34,7 @@ void main() {
   float sl = log2(max(1.0, dist * 0.03)), lv = floor(sl), fr = sl - lv;
   vec3 wa = w * exp2(-lv);
   float press = lod3(wa, fr, 0.6, 1.3);
-  vec2 uv = vUv + (vec2(lod3(wa, fr, 2.6, 11.0), lod3(wa, fr, 2.6, 37.0)) - 0.5) * px * uLine.z;
+  vec2 uv = vUv + (lod32(wa, fr, 2.6, 11.0) - 0.5) * px * uLine.z;
   vec2 o = px * uLine.x * mix(0.6, 1.5, press) * clamp(1.7 - dist * 0.014, 0.8, 1.6);
   float d0 = texture2D(tDepth, uv).x;
   float d1 = texture2D(tDepth, uv + vec2(o.x, 0.0)).x, d2 = texture2D(tDepth, uv - vec2(o.x, 0.0)).x;
@@ -54,11 +55,15 @@ void main() {
   // （远山只勾轮廓，不勾山身上的转折）
   float eN = smoothstep(0.24, 0.5, nd) * min(min(a0.a, a1.a), min(a2.a, a3.a)) * 0.8 * (1.0 - smoothstep(700.0, 2200.0, dist));
   float e = max(eD * lw, eN);
-  // 远处、雾里的线淡（远山无皴、远水无波）
-  vec3 wn = worldAt(uv, dn);
-  float a = e * uLine.y * (1.0 - inkFogK(wn)) * mix(0.6, 1.0, press);
-  // 飞白：笔干的地方断断续续
-  a *= mix(1.0, smoothstep(0.2, 0.52, lod3(wa, fr, 10.0, 0.0) + press * 0.45), uLine.w);
+  // 有线的地方才往下算（画面上多半没有线）
+  float a = 0.0;
+  if (e > 0.003) {
+    // 远处、雾里的线淡（远山无皴、远水无波）
+    vec3 wn = worldAt(uv, dn);
+    a = e * uLine.y * (1.0 - inkFogK(wn)) * mix(0.6, 1.0, press);
+    // 飞白：笔干的地方断断续续
+    a *= mix(1.0, smoothstep(0.2, 0.52, lod3(wa, fr, 10.0, 0.0) + press * 0.45), uLine.w);
+  }
 
   // 颜色那一层：略微晕开；色块的边上积一点水痕
   vec3 c0 = texture2D(tColor, vUv).rgb;
@@ -159,6 +164,16 @@ export class Painter {
     });
     this.quad.frustumCulled = false;
     U.tDepth.value = this.rt.depthTexture;
+  }
+
+  /**
+   * 换几倍多重采样（四倍 ↔ 两倍）：那两张图下一回用时重开（画布不动，不会闪）。
+   * 叶、花的软边（alphaToCoverage）在建材质时就定下了要不要多重采样，所以只在都大于零的几档之间换
+   */
+  setSamples(n: number) {
+    if (this.rt.samples === n || !(n > 0) || !(this.rt.samples > 0)) return;
+    this.rt.dispose();
+    this.rt.samples = this.samples = n;
   }
 
   setSize(w: number, h: number) {

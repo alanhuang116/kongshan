@@ -7,8 +7,11 @@
  *   讲 —— 六句：开讲、《说卦》、卦辞、大象、白话、收尾（study/lesson.ts；原文带出处，本应用的话不带）。
  *   问 —— 三题，各四选一；答得快多得几分。分数上「答题」榜，修为跟着长。
  *   散 —— 这一回谁答得好（同屋的人发来的分数、三个孩子），先生起身，从原路走了。
- * 什么时候讲（study/schedule.ts）：同游时按钟上的格（逢整十分，园中白天），一格一讲，谁算都一样，用不着发话；
+ * 什么时候讲（study/schedule.ts）：只在白天讲，夜里不讲——白天看各人自己画里的钟点，照此刻时辰走得多快、天黑前讲得完才开。
+ * 同游时按钟上的格（逢整十分），一格一讲，谁算都一样，用不着发话；自己拨了天时的人也跟着这一格，自己画里是夜里就不听。
  * 独游时白天走到村塾前就开讲，讲完歇三分钟。讲哪一卦：同游按格挨着讲；独游从乾讲起，讲过的跳过。
+ * 讲着的时候自己把时辰拨到了晚上：这边就散（先生起身回去，还没记的修为不记了），同屋别人那边照讲；
+ * 这一格里又拨回白天，接着听，各人坐在哪一席照旧。
  *
  * 给做事那一路（acts/lecture.ts）用的是 lectureOf(k)：此刻讲到哪、各席谁坐着、自己坐在哪一席、这一回的分数。
  */
@@ -23,7 +26,7 @@ import { NOTES } from '../../data/lecture';
 import { registerBoard, report } from './board';
 import { addXiu, noteHeard, readXiu, startXiu } from './xiuwei';
 import { lessonOf, nextCourse, scoreOf, type Lesson } from './study/lesson';
-import { SOLO_IDLE_MS, SOLO_REST_MS, T, dayHour, durOf, groupLecture, nextGroup, phaseAt, type Phase } from './study/schedule';
+import { REAL_RATE, SLOT_MS, SLOW_RATE, SOLO_IDLE_MS, SOLO_REST_MS, T, clockOf, durOf, fitsDay, litStep, nextGroup, phaseAt, slotLecture, slotOf, whyNot, type NoLecture, type Phase, type SkyClock } from './study/schedule';
 import { quizMsg, readQuizMsg, readSeatMsg, resolveSeats, seatMsg, type Wish } from './study/seats';
 import { SCHOOL } from './study/school';
 import { mulberry32 } from '../core/rng';
@@ -128,7 +131,7 @@ registerBoard({
   key: 'quiz', name: '答题', order: 1,
   fmt: (v) => `${cnScore(v)}分`,
   folk: [['赵先生', 43], ['郑先生', 41], ['虎子', 26], ['三郎', 22], ['石头', 17]],
-  note: '学堂讲卦后先生问三句：答对一题十分，答得快再加至多五分（一回至多四十五分），记最好的一回',
+  note: '学堂讲完卦，先生问三句。答对一题十分，答得快至多再加五分，一回至多四十五分，记最好的一回',
 });
 const CN = '〇一二三四五六七八九';
 const cnScore = (v: number) => (v < 10 ? CN[v] : v < 20 ? '十' + (v % 10 ? CN[v % 10] : '') : CN[Math.floor(v / 10)] + '十' + (v % 10 ? CN[v % 10] : ''));
@@ -151,10 +154,16 @@ class Lecture {
   private fig: Figure | null = null;
   private figPose: 'walk' | 'sit' | 'gone' = 'gone';
   private lastPhase = '';
+  /** 这一讲在自己画里讲不讲：夜里不讲（同游时别人那边照讲，这边只把各人要的席记着） */
+  private lit = false;
+  /** 这一讲是到了晚上散的（做事那一路照它说一句） */
+  dusked = false;
+  /** 先生散了往回走：什么时候起身、从路上第几米；此刻走到路上第几米 */
+  private leave: { at: number; d: number } | null = null; private walked = 0;
   private far = 0;
   private subs: Array<() => void> = [];
   private tgBound: unknown = null;
-  private hinted = { night: false, next: 0, rest: 0 };
+  private hinted = { why: '' as NoLecture | '', whyAt: 0, next: 0, rest: 0 };
   /** 先生挡路的那一圈（放进村里人的挡路名单：人走不穿他）；不在场时挪到天边 */
   private blocker = { x: 1e6, z: 1e6, r: 0 };
   /** 在村塾前站了多久（秒）；这一帧多长；这一讲人来听过没有 */
@@ -166,14 +175,24 @@ class Lecture {
   /** 开讲后第几秒（独游可以跳） */
   tOf(p: Plan) { return (this.now() - p.t0) / 1000 + p.skip; }
   phase(): Phase { return this.plan ? phaseAt(this.tOf(this.plan), this.plan.lesson.lines.length) : { kind: 'done', t: 0, t1: Infinity }; }
-  get on() { const ph = this.phase(); return !!this.plan && ph.kind !== 'done'; }
-  /** 同游：同屋另有人、园中天时随最早来的那一位 */
-  group(): boolean { const tg = getTogether(); return !!this.k.shared && !!tg && tg.remotes.size > 0; }
+  get on() { return !!this.plan && this.lit && this.phase().kind !== 'done'; }
+  /** 同游：同屋另有人（报过自己在哪的才算）。自己拨了天时的也算——跟着同一格听 */
+  group(): boolean {
+    const tg = getTogether();
+    if (tg) for (const r of tg.remotes.values()) if (r.seen) return true;
+    return false;
+  }
   myId(): number { return getTogether()?.myId ?? 0; }
+  /** 自己画里此刻几点、哪一季、时辰走得多快。随园中天时的照那一地真的钟点算（同屋的人算出来都一样），别的看自己画里 */
+  clock(now = this.now()): SkyClock {
+    const k = this.k;
+    if (k.shared) return clockOf(k.shared.tz, now);
+    return { hour: k.atmos.hour, season: k.season, rate: k.timeMode === 'now' ? REAL_RATE : Math.max(0, k.flow) };
+  }
 
   /** 换了一讲：各样清零 */
   private start(p: Plan) {
-    this.plan = p;
+    this.plan = p; this.lit = false; this.dusked = false;
     this.wishes.clear(); this.pendSeat = null; this.answers = []; this.room.clear();
     this.heard.clear(); this.seatedLines.clear(); this.paid = false; this.reported = false; this.lastPhase = ''; this.came = false;
   }
@@ -191,15 +210,16 @@ class Lecture {
     this.bindNet();
     const group = this.group();
     // —— 这一讲 ——
+    // （同游的这一格夜里也记着，只是这边不讲：这一格里又亮回白天，各人坐在哪一席都还在）
     if (group && (!this.plan || this.plan.group || this.phase().kind === 'done')) {
-      const g = groupLecture(now, this.k.shared!.tz);
+      const g = slotLecture(now);
       if (g && (!this.plan || this.plan.id !== g.slot % 1000000 || !this.plan.group)) this.start({ id: g.slot % 1000000, group: true, t0: g.t0, lesson: lessonOf(g.gua, g.seed), skip: 0 });
-      else if (!g && this.plan?.group && this.phase().kind === 'done') this.plan = null;
+      else if (!g && this.plan && this.phase().kind === 'done') this.plan = null;
     } else if (!group) {
       const ph = this.phase();
       // 讲完了：听了的歇三分钟再讲下一回；没来听的歇十分钟（人只是在村里走动，不必一回一回地敲）
       if (this.plan && ph.kind === 'done') { if (!this.plan.group) this.restUntil = Math.max(this.restUntil, this.plan.t0 + (durOf(this.plan.lesson.lines.length) + this.plan.skip) * 1000 + (this.came ? SOLO_REST_MS : SOLO_IDLE_MS)); this.plan = null; }
-      if (!this.plan && this.canSolo(now)) { this.soloStart(); this.bell(); }
+      if (!this.plan && this.canSolo(now)) { this.soloStart(); this.lit = true; this.bell(); }
       // 独游时人走远了（六十米外八秒）：这一讲就散了
       if (this.plan && !this.plan.group && (ph.kind === 'gather' || ph.kind === 'line')) {
         const d = Math.hypot(k.player.pos.x - SCHOOL_AT.x, k.player.pos.z - SCHOOL_AT.z);
@@ -207,18 +227,25 @@ class Lecture {
         if (this.far > 8 && !this.attending) { this.plan = null; this.restUntil = now + 30000; this.far = 0; }
       }
     }
+    // —— 白天才讲（打坐时眼前的天象飞快地转，不算）——
+    if (!this.plan) this.lit = false;
+    else if (!k.vision) {
+      const was = this.lit, left = durOf(this.plan.lesson.lines.length) - this.tOf(this.plan);
+      this.lit = litStep(was, this.clock(now), left);
+      if (was && !this.lit) this.dusk(now);
+    }
     const ph = this.phase();
-    SCHOOL.on = !!this.plan && ph.kind !== 'done';
+    SCHOOL.on = this.on;
     if (this.attending) this.came = true;
-    // —— 段落变了：敲一下、记一笔 ——
-    const key = this.plan ? `${this.plan.id}:${ph.kind}:${'i' in ph ? ph.i : ''}` : '';
+    // —— 段落变了：敲一下、记一笔（这边不讲的时候不算）——
+    const key = this.plan && this.lit ? `${this.plan.id}:${ph.kind}:${'i' in ph ? ph.i : ''}` : '';
     if (key !== this.lastPhase) {
       const was = this.lastPhase;
       this.lastPhase = key;
-      if (this.plan) this.onPhase(ph, was);
+      if (this.plan && this.lit) this.onPhase(ph, was);
     }
     // —— 听着：记下听了哪几句、坐着听的 ——
-    if (this.attending && ph.kind === 'line') {
+    if (this.attending && this.lit && ph.kind === 'line') {
       this.heard.add(ph.i);
       if (this.mySeatNow() != null) this.seatedLines.add(ph.i);
     }
@@ -251,24 +278,50 @@ class Lecture {
     if (k.overview || k.veil > 0.5 || k.nav.busy) return false;
     const d = this.atSchool(this.dtNow);
     if (!Number.isFinite(d)) return false;
+    // 夜里、辰时还没到、今日的讲散了、天黑前讲不完：不讲，说一声为什么（先看这个：天都晚了，就不说「几分钟后再来」）
+    const why = whyNot(this.clock(now));
+    if (why) { this.tellWhy(why, now); return false; }
     // 先生刚讲完、歇着：走到跟前说一声几分钟后再来（一回歇只说一次）
     if (now < this.restUntil) {
       if (this.hinted.rest !== this.restUntil) { this.hinted.rest = this.restUntil; k.note(NOTES.rest.replace('{n}', cnScore(Math.max(1, Math.ceil((this.restUntil - now) / 60000)))), 'study'); }
       return false;
     }
-    if (a.night > 0.3 || !dayHour(a.hour)) {
-      if (!this.hinted.night) { this.hinted.night = true; k.note(NOTES.night, 'study'); }
-      return false;
-    }
     if (a.w.rain > 0.85 || a.w.snow > 0.85) return false;
     return true;
   }
-  private hintNext(now: number) {
+  /** 站到村塾前、此刻却不讲：说一声为什么（同一样十分钟里只说一回） */
+  private tellWhy(why: NoLecture, now: number) {
+    if (this.hinted.why === why && now - this.hinted.whyAt < 600000) return;
+    this.hinted.why = why; this.hinted.whyAt = now;
+    this.k.note(NOTES[why], 'study');
+  }
+  /** 同游：下一讲在什么时候（说给人听的）。随园中天时的说钟上几点；自己拨了天时的，下一格自己画里还在白天就说几分钟后，不然是 null */
+  nextWhen(now = this.now()): string | null {
     const k = this.k;
-    if (!Number.isFinite(this.atSchool(this.dtNow)) || now < this.hinted.next) return;
+    if (k.shared) return nextGroupWhen(now, k.shared.tz);
+    const v = this.clock(now), wait = (slotOf(now).t0 + SLOT_MS - now) / 1000;
+    return fitsDay({ ...v, hour: (v.hour + wait * v.rate) % 24 }, durOf()) ? `${cnScore(Math.max(1, Math.ceil(wait / 60)))}分钟后` : null;
+  }
+  private hintNext(now: number) {
+    if (!Number.isFinite(this.atSchool(this.dtNow))) return;
+    // 此刻不是讲的时候：说为什么，不说下一讲几点（别让人夜里等着）
+    const why = whyNot(this.clock(now));
+    if (why) { this.tellWhy(why, now); return; }
+    if (now < this.hinted.next) return;
     this.hinted.next = now + 120000;
-    const n = nextGroupWhen(now, k.shared!.tz);
-    if (n) k.note(NOTES.next.replace('{when}', n), 'study');
+    const n = this.nextWhen(now);
+    if (n) this.k.note(NOTES.next.replace('{when}', n), 'study');
+    else this.tellWhy(this.clock(now).rate > SLOW_RATE ? 'fast' : 'late', now);
+  }
+  /** 讲着讲着到了该散的时候（自己把时辰拨到了晚上、拨快了）：先生起身回去，这边不再讲；独游的这一讲就此作罢 */
+  private dusk(now: number) {
+    const k = this.k;
+    if (this.phase().kind === 'done') return;
+    this.dusked = true;
+    // 在听的由面板上先生说；在村塾附近的，画面下方说一声
+    if (!this.attending && Math.hypot(k.player.pos.x - SCHOOL_AT.x, k.player.pos.z - SCHOOL_AT.z) < 60) k.note(NOTES.dusk, 'study');
+    this.pendSeat = null;
+    if (!this.plan!.group) { this.plan = null; this.restUntil = Math.max(this.restUntil, now + WALK_T * 1000 + 5000); }
   }
   private bell() {
     const k = this.k;
@@ -329,7 +382,7 @@ class Lecture {
   /** 要一席（同游时告诉同屋的人）。返回 false：那一席不能要（孩子的、已经有人坐定了） */
   claim(i: number): boolean {
     const p = this.plan;
-    if (!p || KID_SEATS.has(i) || i < 0 || i >= SEATS.length) return false;
+    if (!p || !this.on || KID_SEATS.has(i) || i < 0 || i >= SEATS.length) return false;
     const own = resolveSeats(this.wishes, KID_SEATS).get(i), me = this.myId();
     if (own != null && own !== me) return false;
     const t = Math.max(0, Math.round((this.now() - p.t0)));
@@ -351,7 +404,7 @@ class Lecture {
   /** 答第 q 题，挑了第 pick 项。返回这一题的结果（答过了、不在问这一题：null） */
   answer(q: number, pick: number): Answer | null {
     const p = this.plan, ph = this.phase();
-    if (!p || ph.kind !== 'ask' || ph.i !== q || this.answers.some((a) => a.q === q)) return null;
+    if (!p || !this.lit || ph.kind !== 'ask' || ph.i !== q || this.answers.some((a) => a.q === q)) return null;
     const Q = p.lesson.quiz[q], right = pick === Q.answer, left = (ph.t1 - ph.t) / T.ask;
     const a: Answer = { q, pick, right, score: scoreOf(right, left) };
     this.answers.push(a);
@@ -389,7 +442,7 @@ class Lecture {
   }
   view(): LectureState {
     const ph = this.phase();
-    return { plan: this.plan, phase: ph, on: !!this.plan && ph.kind !== 'done', group: this.group(), seats: this.seats(), mySeat: this.mySeatNow(), pending: this.pendSeat, answers: this.answers, board: this.board() };
+    return { plan: this.plan, phase: ph, on: this.on, group: this.group(), seats: this.seats(), mySeat: this.mySeatNow(), pending: this.pendSeat, answers: this.answers, board: this.board() };
   }
 
   // —— 同游 ——
@@ -421,18 +474,20 @@ class Lecture {
 
   // —— 先生 ——
   private updateMaster(dt: number, ph: Phase) {
-    const k = this.k, p = this.plan;
-    const tEnd = p ? durOf(p.lesson.lines.length) : 0, t = p ? this.tOf(p) : 0;
+    const k = this.k, p = this.on ? this.plan : null;
+    // 讲着：照这一讲到了第几秒，在路上、或坐着；刚散（讲完了、天晚了、人走远了）：从那时在路上的那一处起身，原路走回去
+    if (p) this.leave = null;
+    else if (!this.leave && this.figPose !== 'gone') this.leave = { at: this.now(), d: this.walked };
+    const leaving = !p;
+    const d = p ? Math.max(0, this.tOf(p)) * WALK : this.leave ? this.leave.d - ((this.now() - this.leave.at) / 1000) * WALK : -1;
     // 不在场：还没讲、或散了走远了
-    const away = !p || t < 0 || t > tEnd + WALK_T + 1;
-    if (away) { if (this.fig) { this.fig.setVisible(false); this.figPose = 'gone'; } SCHOOL.at = null; this.blocker.x = this.blocker.z = 1e6; this.blocker.r = 0; return; }
+    if (d < 0) { this.leave = null; if (this.fig) { this.fig.setVisible(false); this.figPose = 'gone'; } SCHOOL.at = null; this.blocker.x = this.blocker.z = 1e6; this.blocker.r = 0; return; }
     const f = this.figure();
     if (!f) return;
     const root = f.root;
     root.visible = true;
     let x: number, z: number, yaw: number, speed = 0;
-    const leaving = t > tEnd;
-    const d = leaving ? PATH_LEN - (t - tEnd) * WALK : t * WALK;
+    this.walked = Math.min(PATH_LEN, d);
     const sitting = !leaving && d >= PATH_LEN;
     if (sitting) {
       x = TEACHER.x; z = TEACHER.z; yaw = TEACHER.yaw;
@@ -484,12 +539,17 @@ class Lecture {
   dispose() { for (const f of this.subs) f(); this.subs = []; this.fig?.dispose(); this.fig = null; }
 }
 
-/** 同游时下一讲在什么时候（同游按真的钟点走，就说钟上几点几分） */
+/**
+ * 同游时下一讲在什么时候（同游按真的钟点走，就说钟上几点几分）。
+ * 今日的讲散了、或在夜里：下一讲在早上，说明白是早上、夜里不讲（别让人夜里等着）
+ */
 export function nextGroupWhen(now: number, tz: number): string | null {
   const n = nextGroup(now, tz);
   if (!n) return null;
   const c = clockAt(tz, n.t0), h = Math.floor(c.hour), m = Math.round((c.hour - h) * 60);
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  const at = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  if (n.slot === slotOf(now).slot + 1) return at;
+  return `${clockAt(tz, now).d === c.d ? '今早' : '明早'} ${at}（夜里不讲）`;
 }
 
 let cur: Lecture | null = null;

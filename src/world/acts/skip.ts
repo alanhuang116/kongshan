@@ -96,7 +96,7 @@ export function create(k: Anlewo): Act | null {
     cmd(c, arg) {
       if (c === 'pick' && phase === 'pick') {
         flat = 0.55 + Math.random() * 0.45; t = 0; state.picking = true;
-        set({ title: '打水漂', hint: '弯腰拣石……', steps, step: 0, picking: true });
+        set({ title: '打水漂', hint: '弯腰拣石', steps, step: 0, picking: true });
       } else if (c === 'go') {
         if (phase === 'angle' && arg === 'down') lockAngle();
         else if (phase === 'power' && arg === 'down') { chT = 0; power = 0; state.charging = true; }
@@ -109,13 +109,13 @@ export function create(k: Anlewo): Act | null {
   function startAngle() {
     phase = 'angle'; ang = 0.65; angV = -0.75;
     stone.visible = true;
-    const word = flat > 0.85 ? '这块又扁又薄，好石头' : flat > 0.7 ? '这块还算扁' : '这块有点圆，不大好漂';
-    set({ title: '打水漂', hint: `${word}。针走到「贴着水面」那一段时按下`, steps, step: 1, meter: { v: ang, lo: 0.18, hi: 0.4, label: '角' }, hold: { id: 'go', label: '定' }, keys, choices: [{ id: 'done', label: '罢' }] });
+    const word = flat > 0.85 ? '这块又扁又薄，好石头' : flat > 0.7 ? '这块还算扁' : '这块偏圆，不大好漂';
+    set({ title: '打水漂', hint: `${word}。针走到「贴着水面」便按下`, steps, step: 1, meter: { v: ang, lo: 0.18, hi: 0.4, label: '角' }, hold: { id: 'go', label: '定' }, keys, choices: [{ id: 'done', label: '罢' }] });
   }
   function lockAngle() {
     phase = 'power'; power = 0; chT = 0; state.charging = false;
     const d = deg(ang);
-    set({ title: '打水漂', hint: d < 7 ? '平得贴着水皮。按住蓄劲，松手甩' : d < 17 ? '角正好。按住蓄劲，松手甩' : '有点陡了。按住蓄劲，松手甩', steps, step: 2, meter: { v: 0, lo: 0.72, hi: 0.96, label: '劲' }, hold: { id: 'go', label: '甩', v: 0 }, keys, choices: [{ id: 'done', label: '罢' }] });
+    set({ title: '打水漂', hint: d < 7 ? '平得贴着水皮。按住蓄劲，松手甩' : d < 17 ? '正合适。按住蓄劲，松手甩' : '略陡了些。按住蓄劲，松手甩', steps, step: 2, meter: { v: 0, lo: 0.72, hi: 0.96, label: '劲' }, hold: { id: 'go', label: '甩', v: 0 }, keys, choices: [{ id: 'done', label: '罢' }] });
   }
   function throwIt() {
     phase = 'fly'; t = 0; skips = 0; dist = 0; lastSkip = '';
@@ -134,11 +134,11 @@ export function create(k: Anlewo): Act | null {
     const r = playGet<{ n?: number; best?: number; far?: number }>(k, 'skip', {});
     const better = skips > (r.best ?? 0);
     playSet(k, 'skip', { ...r, n: (r.n ?? 0) + 1, best: Math.max(r.best ?? 0, skips), far: Math.max(r.far ?? 0, Math.round(dist)) });
-    k.log({ kind: 'play', text: skips ? `打水漂，漂了${cnNum(skips)}下` : '打水漂，一下就沉了' });
+    k.log({ kind: 'play', text: skips ? `打水漂，漂了${cnNum(skips)}下` : '打水漂，一下便沉了' });
     // 漂了几下上榜
     if (skips > 0) report(k, 'skip', skips);
-    if (better && (r.best ?? 0) > 0) k.note(`漂了${cnNum(skips)}下，比以往都多`);
-    const text = skips === 0 ? '「咚」的一声，直直地沉下去了。' : `漂了${cnNum(skips)}下，${sank ? '最后' : ''}在${cnNum(Math.max(1, steps2))}步开外沉下去。`;
+    if (better && (r.best ?? 0) > 0) k.note(`漂了${cnNum(skips)}下，胜过往日`);
+    const text = skips === 0 ? '「咚」的一声，径直沉了下去。' : `漂了${cnNum(skips)}下，${sank ? '最后' : ''}在${cnNum(Math.max(1, steps2))}步开外沉了。`;
     set({ title: '打水漂', text, count: skips, choices: [{ id: 'again', label: '再拣一块' }, { id: 'done', label: '罢' }], done: skips > 0 });
   }
 

@@ -9,10 +9,14 @@
  *   鸣管发出来的不是纯音：带二、三次谐波，一点气声；斑鸠、布谷的「咕」是闷的、带气的，嗓子里还有一点抖；
  *   远处的鸟隔着枝叶传过来，忽强忽弱（加一点很快的起伏），高处被吃掉。
  * 整声算进一段波形里放：一个声源节点，不再是振荡器加调制加包络一串。
+ * 算得要快（主线程上当场算，慢了画面就停一下）：音高、响度这些慢慢变的量十六个样本（三分之一毫秒）算一回，
+ * 中间直线过渡；正弦查表（util.ts 的 sinT）。
  */
-import { rand } from './util';
+import { rand, sinT } from './util';
 
 const TAU = Math.PI * 2;
+/** 慢的量隔多少个样本算一回 */
+const CTL = 16;
 
 /** 一个音素 */
 export interface El {
@@ -44,33 +48,55 @@ export function songBuffer(ctx: BaseAudioContext, els: readonly El[], o: { fade?
     const att = Math.max(0.0015, Math.min(e.att ?? 0.004, e.len * 0.35)), fall = e.fall ?? 0.6;
     const h2 = e.h2 ?? 0, h3 = e.h3 ?? 0, br = e.breath ?? 0, mid = e.mid, ma = e.midAt ?? 0.4;
     const norm = e.amp / (1 + h2 + h3), fm = e.fm, am = e.am;
-    const pf = rand(0, TAU), pa = rand(0, TAU), p2 = rand(0, TAU), p3 = rand(0, TAU);
-    let ph = rand(0, TAU), lo = 0, bp = 0;
-    for (let j = 0; j < m && i0 + j < n; j++) {
-      const u = j / m, t = j / sr;
+    const pf = rand(0, TAU), pa = rand(0, TAU), p2 = Math.random(), p3 = Math.random();
+    // 慢的量：音高（一个样本走几圈）、响度、气声那道滤波的开合与补偿
+    let cf = 0, ce = 0, cg = 0, cb = 0;
+    const ctl = (j: number) => {
+      const u = Math.min(1, j / m), t = j / sr;
       let f = mid ? (u < ma ? e.f0 * Math.pow(mid / e.f0, u / ma) : mid * Math.pow(e.f1 / mid, (u - ma) / (1 - ma))) : e.f0 * Math.pow(e.f1 / e.f0, u);
       if (fm) f *= 1 + fm[1] * Math.sin(TAU * fm[0] * t + pf);
-      ph += (TAU * f) / sr;
       const r = t < att ? Math.sin((Math.PI / 2) * (t / att)) : 1, q = u > fall ? Math.cos((Math.PI / 2) * ((u - fall) / (1 - fall))) : 1;
       let env = r * r * q * q * (1 - 0.15 * u);
       if (am) env *= 1 - am[1] * (0.5 + 0.5 * Math.sin(TAU * am[0] * t + pa));
-      let s = Math.sin(ph) + h2 * Math.sin(2 * ph + p2) + h3 * Math.sin(3 * ph + p3);
+      cf = f / sr; ce = norm * env;
       if (br > 0) {
         // 跟着音高走的一路窄带噪声（状态变量滤波器，Q 约 2）：气从鸣管里擦过去的那一点「沙」。
         // 窄带噪声本身的均方根约是 √(2.09·f / sr)（白噪声 ±1 过这道带通），除掉它，br 就是「噪声的均方根是基音的几成」
-        const fc = Math.min(0.16 * sr, f), g = 2 * Math.sin((Math.PI * fc) / sr);
-        lo += g * bp;
-        bp += g * (Math.random() * 2 - 1 - lo - 0.5 * bp);
-        s += (br * 0.707 * bp) / Math.sqrt((2.09 * fc) / sr);
+        const fc = Math.min(0.16 * sr, f);
+        cg = 2 * Math.sin((Math.PI * fc) / sr);
+        cb = (br * 0.707) / Math.sqrt((2.09 * fc) / sr);
       }
-      d[i0 + j] += norm * env * s;
+    };
+    let ph = Math.random(), lo = 0, bp = 0;
+    const last = Math.min(m, n - i0);
+    ctl(0);
+    for (let j0 = 0; j0 < last; j0 += CTL) {
+      const f0 = cf, e0 = ce, g0 = cg, b0 = cb, len = Math.min(CTL, last - j0), w0 = i0 + j0;
+      ctl(j0 + CTL);
+      const df = (cf - f0) / CTL, de = (ce - e0) / CTL, dg = (cg - g0) / CTL, db = (cb - b0) / CTL;
+      for (let i = 0; i < len; i++) {
+        ph += f0 + df * i;
+        let s = sinT(ph) + h2 * sinT(2 * ph + p2) + h3 * sinT(3 * ph + p3);
+        if (br > 0) {
+          const g = g0 + dg * i;
+          lo += g * bp;
+          bp += g * (Math.random() * 2 - 1 - lo - 0.5 * bp);
+          s += (b0 + db * i) * bp;
+        }
+        d[w0 + i] += (e0 + de * i) * s;
+      }
     }
   }
   const fd = o.fade ?? 0;
   if (fd > 0.005) {
     // 隔着枝叶：两三个快慢不一的起伏叠在一起（每秒五到十几下），远的深一些
     const r1 = rand(4.5, 8), r2 = rand(10, 17), q1 = rand(0, TAU), q2 = rand(0, TAU);
-    for (let i = 0; i < n; i++) { const t = i / sr; d[i] *= 1 - fd * (0.5 + 0.28 * Math.sin(TAU * r1 * t + q1) + 0.22 * Math.sin(TAU * r2 * t + q2)); }
+    const dim = (i: number) => { const t = i / sr; return 1 - fd * (0.5 + 0.28 * Math.sin(TAU * r1 * t + q1) + 0.22 * Math.sin(TAU * r2 * t + q2)); };
+    for (let i0 = 0, a = dim(0); i0 < n; i0 += 64) {
+      const b = dim(i0 + 64), k = (b - a) / 64, end = Math.min(64, n - i0);
+      for (let i = 0; i < end; i++) d[i0 + i] *= a + k * i;
+      a = b;
+    }
   }
   return buf;
 }

@@ -9,7 +9,7 @@
  *
  * 位置都从 site.ts 取。tests/walk.test.ts 会从入口把能走到的地方灌一遍，确认各处都走得到、水里墙里走不到。
  */
-import { ROCKS, SITE, TREES, YARD_Y, ground, placeId, streamAt, waterAt } from './site';
+import { FARM_OWN, ROCKS, SITE, TREES, YARD_Y, ground, placeId, streamAt, waterAt } from './site';
 
 /** 只有一层地面（留着这个类型，免得别处改签名） */
 export type Zone = 'ground';
@@ -68,11 +68,19 @@ export const addOBox = (x: number, z: number, w: number, d: number, yaw: number,
  * 用屋舍那边报上来的东西：能踩的面换掉这里自己估的（台基、桥面、汀步……高度以它们为准，脚才落在画出来的面上），
  * 别的都当挡路的。檐口只是头顶上的，不挡路。
  */
+/**
+ * 菜畦：当中那一片菜与瓜架不踩。东、西两条是行者自己种的（site.ts 的 FARM_OWN 后两块），从外侧走得进去——
+ * 翻地、下种、摘菜都要顺着垄一步步走（原来整块挡着：摘菜一动就被推到畦外，怎么也摘不完；翻完地起身时一下弹开一米多）
+ */
+function vegWall() {
+  const V = SITE.veg, [E, W] = FARM_OWN.slice(-2);
+  wall(W.x1 + 0.1, E.x0 - 0.12, V.z0, V.z1);
+}
 export function useSolids(list: SolidLike[]) {
   // 估的那些拿掉（位置、转角以屋舍为准）；菊圃、菜畦只有一圈矮边，屋舍那边不报，这里补回来
   B.splice(0, HARD.b); OB.splice(0, HARD.ob); D.splice(0, HARD.d);
   HARD.b = HARD.ob = HARD.d = 0;
-  { const M = SITE.mums, V = SITE.veg; wall(M.x0, M.x1, M.z0, M.z1); wall(V.x0, V.x1, V.z0, V.z1); }
+  { const M = SITE.mums; wall(M.x0, M.x1, M.z0, M.z1); vegWall(); }
   const surf: Surf[] = [];
   for (const s of list) {
     if (/檐/.test(s.id)) continue;
@@ -120,7 +128,7 @@ for (const h of SITE.houses) OB.push({ x: h.x, z: h.z, hw: h.w / 2 + 0.15, hd: h
   col(T.x, T.z, 0.52);
   for (let k = 0; k < 4; k++) col(T.x + Math.cos(k * Math.PI / 2 + Math.PI / 4) * 0.98, T.z + Math.sin(k * Math.PI / 2 + Math.PI / 4) * 0.98, 0.2);
   col(N.x, N.z, 0.1);
-  const V = SITE.veg; wall(V.x0, V.x1, V.z0, V.z1);
+  vegWall();
 }
 // 亭：八根柱，北面、西面的坐凳
 {
@@ -246,10 +254,10 @@ function fits(x: number, z: number, y: number, r: number): boolean {
   return true;
 }
 /** 从高度 fromY 能不能一步站到 (x, z)：能则返回那里的地面高度 */
-export function passable(x: number, z: number, fromY: number, zone: Zone = 'ground', r = RADIUS): number | null {
+export function passable(x: number, z: number, fromY: number, zone: Zone = 'ground', r = RADIUS, step = STEP_MAX): number | null {
   if (blocked(x, z, zone, r - 0.005)) return null;
   const y = groundAt(x, z);
-  if (y == null || Math.abs(y - fromY) > STEP_MAX || !fits(x, z, y, r)) return null;
+  if (y == null || Math.abs(y - fromY) > step || !fits(x, z, y, r)) return null;
   return y;
 }
 
@@ -275,6 +283,11 @@ export function standable(x: number, z: number, zone: Zone = 'ground', r = RADIU
 }
 /** 找路时身子算宽一点（离柱子、桌角留几厘米），人沿着路走、拐弯时才不会蹭上去 */
 const PLAN_R = RADIUS + 0.06;
+/**
+ * 找路时一步跨得上的高差也比走的时候少一点：岸是斜的，刚好卡在上限的那一处（渡口栈桥的边：从浅水里迈上去正好 0.36 米），
+ * 路上认得过、真走到那里偏出去十来厘米就迈不上去，人卡在桥边。照这个认不出路（一小块地方只有高台阶进得去）再按上限认一回
+ */
+const PLAN_STEP = STEP_MAX - 0.03;
 
 // —— 找路 ——
 // 点了远处的地面、或点了一件事，人要自己走过去：绕开篱笆、树、桌凳，该过桥过桥。
@@ -290,10 +303,10 @@ function cellY(i: number, j: number): number {
   return y;
 }
 /** 从 a（脚下高 ay）能不能直着走到 b：每 0.1 米探一步。能则返回 b 处的地面高度 */
-export function clearLine(ax: number, az: number, ay: number, bx: number, bz: number, zone: Zone = 'ground', r = RADIUS): number | null {
+export function clearLine(ax: number, az: number, ay: number, bx: number, bz: number, zone: Zone = 'ground', r = RADIUS, step = STEP_MAX): number | null {
   const d = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(d / 0.1));
   let y = ay;
-  for (let s = 1; s <= n; s++) { const t = s / n, g = passable(ax + (bx - ax) * t, az + (bz - az) * t, y, zone, r); if (g == null) return null; y = g; }
+  for (let s = 1; s <= n; s++) { const t = s / n, g = passable(ax + (bx - ax) * t, az + (bz - az) * t, y, zone, r, step); if (g == null) return null; y = g; }
   return y;
 }
 const DIRS: Array<[number, number, number]> = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.4142], [1, -1, 1.4142], [-1, 1, 1.4142], [-1, -1, 1.4142]];
@@ -301,9 +314,9 @@ const DIRS: Array<[number, number, number]> = [[1, 0, 1], [-1, 0, 1], [0, 1, 1],
  * 从 a 走到 b 的路：一串要依次走到的点（不含起点）。b 站不住人时走到它旁边最近的能站处。实在没有路则 null。
  * 直着能到就只有一个点。
  */
-export function findPath(ax: number, az: number, ay: number, bx: number, bz: number, zone: Zone = 'ground', maxNodes = 60000): Array<[number, number]> | null {
+export function findPath(ax: number, az: number, ay: number, bx: number, bz: number, zone: Zone = 'ground', maxNodes = 60000, stepMax = PLAN_STEP): Array<[number, number]> | null {
   const dist = Math.hypot(bx - ax, bz - az);
-  if (dist < 60 && clearLine(ax, az, ay, bx, bz, zone, PLAN_R) != null) return [[bx, bz]];
+  if (dist < 60 && clearLine(ax, az, ay, bx, bz, zone, PLAN_R, stepMax) != null) return [[bx, bz]];
   // 起点、终点各落到最近的能站的格子上
   const near = (x: number, z: number, rad: number, y?: number): [number, number] | null => {
     const i0 = Math.round(x / CELL), j0 = Math.round(z / CELL);
@@ -348,29 +361,33 @@ export function findPath(ax: number, az: number, ay: number, bx: number, bz: num
     const y = cellY(i, j), gk = g.get(k)!;
     for (const [di, dj, w] of DIRS) {
       const ny = cellY(i + di, j + dj);
-      if (Number.isNaN(ny) || Math.abs(ny - y) > STEP_MAX) continue;
+      if (Number.isNaN(ny) || Math.abs(ny - y) > stepMax) continue;
       // 斜着走不许擦着角过去
-      if (di && dj) { const a = cellY(i + di, j), b = cellY(i, j + dj); if (Number.isNaN(a) || Number.isNaN(b) || Math.abs(a - y) > STEP_MAX || Math.abs(b - y) > STEP_MAX) continue; }
+      if (di && dj) { const a = cellY(i + di, j), b = cellY(i, j + dj); if (Number.isNaN(a) || Number.isNaN(b) || Math.abs(a - y) > stepMax || Math.abs(b - y) > stepMax) continue; }
       const nk = ck(i + di, j + dj), ng = gk + w;
       if (done.has(nk) || (g.get(nk) ?? 1e9) <= ng) continue;
       g.set(nk, ng); from.set(nk, k);
       push([ng + h(i + di, j + dj), i + di, j + dj]);
     }
   }
-  if (!found) return dist < 8 && clearLine(ax, az, ay, bx, bz, zone) != null ? [[bx, bz]] : null;
+  if (!found) {
+    // 走得到的地方都找遍了还没有（不是找到一半停的）：留了余量的台阶迈不上去，按上限再认一回
+    if (!heap.length && stepMax < STEP_MAX) return findPath(ax, az, ay, bx, bz, zone, maxNodes, STEP_MAX);
+    return dist < 8 && clearLine(ax, az, ay, bx, bz, zone) != null ? [[bx, bz]] : null;
+  }
   // 回溯成点列（格子的中心）
   const pts: Array<[number, number]> = [];
   for (let k = ek; k !== sk; k = from.get(k)!) pts.push([(Math.floor(k / 8192) - OFF) * CELL, ((k % 8192) - OFF) * CELL]);
   pts.reverse();
   // 终点本身站得住、从最后一格又直着走得到，就把它接上
   const end = pts[pts.length - 1] ?? [s[0] * CELL, s[1] * CELL];
-  if (standable(bx, bz, zone) != null && clearLine(end[0], end[1], cellY(e[0], e[1]), bx, bz, zone) != null) pts.push([bx, bz]);
+  if (standable(bx, bz, zone) != null && clearLine(end[0], end[1], cellY(e[0], e[1]), bx, bz, zone, RADIUS, stepMax) != null) pts.push([bx, bz]);
   // 把拐弯拉直：每次取从当前位置能直着走到的最远一个点
   const out: Array<[number, number]> = [];
   let cx = ax, cz = az, cy = ay, i = 0;
   while (i < pts.length) {
     let far = i, fy: number | null = null;
-    for (let j = Math.min(pts.length - 1, i + 80); j > i; j -= j - i > 12 ? 4 : 1) { const y = clearLine(cx, cz, cy, pts[j][0], pts[j][1], zone, j === pts.length - 1 ? RADIUS : PLAN_R); if (y != null) { far = j; fy = y; break; } }
+    for (let j = Math.min(pts.length - 1, i + 80); j > i; j -= j - i > 12 ? 4 : 1) { const y = clearLine(cx, cz, cy, pts[j][0], pts[j][1], zone, j === pts.length - 1 ? RADIUS : PLAN_R, stepMax); if (y != null) { far = j; fy = y; break; } }
     if (fy == null) fy = clearLine(cx, cz, cy, pts[i][0], pts[i][1], zone) ?? groundAt(pts[i][0], pts[i][1]) ?? cy;
     out.push(pts[far]);
     cx = pts[far][0]; cz = pts[far][1]; cy = fy;

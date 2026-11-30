@@ -7,7 +7,7 @@
  */
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { colorize, grid, type Geo } from '../core/geo';
+import { M, colorize, grid, type Geo } from '../core/geo';
 import { wash, type RGB, type WashOpts } from '../ink/ink';
 
 /** 颜料叠了几层之后的颜色 */
@@ -162,6 +162,8 @@ export function span(out: THREE.Matrix4, ax: number, ay: number, az: number, bx:
 }
 
 // —— 捏形 ——
+/** 捏一节自原点垂下来的肢体：若干截面 [往下多少, 中心往前挪多少, 半宽, 半深]，自上而下 */
+export const loftDown = (secs: Array<[number, number, number, number]>, seg = 9): Geo => loftZ(secs, seg).applyMatrix4(M.rx(Math.PI / 2)) as Geo;
 /**
  * 沿 z 捏一个身子：若干截面 [z, 中心高 y, 半宽 rx, 半高 ry]，自后（−z）到前（+z）；两头收成点。
  * 截面是上下可以不一样圆的椭圆（belly：下半截比上半截鼓多少）。接缝在肚子底下。

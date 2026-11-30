@@ -8,7 +8,8 @@
  *   菜   一畦畦的青菜、白菜、葱韭
  *   新翻的地（正在耕的公田）  春：只有垄；夏：谷子的青苗；秋：谷穗黄了；冬：茬
  *   荒地 春夏是草与蒿，秋冬枯
- *   菊   十六丛。秋天开（黄、白）——秋天的主花；春夏只是叶，冬天是枯茎
+ *   菊   十六丛。秋天开（黄、白）——秋天的主花；春夏只是叶；冬天是枯茎，枝头还留着几朵残菊（菊不落瓣，干在枝上），
+ *        根边冒出一点脚芽（来年的新枝）
  *   荷   夏天满池的叶与花——夏天的主花；秋天残荷、莲蓬；春冬没有
  *   芦苇 春：新笋夹着去年的枯秆；夏：青；秋：抽了花；冬：枯
  * 笔的颜料写在每一笔上（材质的颜料是白的），所以一季只有两次绘制：淡彩一层、粉一层。
@@ -71,11 +72,28 @@ function beanSpots(p: Plot): Array<[number, number, number]> {
   eachRow(p, 1.5, 1.5, 1.6, R, (x, z) => out.push([x + R.pm(0.1), z + R.pm(0.1), R.r(1.75, 2.05)]));
   return out;
 }
-/** 菊：十六丛，四行四列，行列略不齐（数得清） */
-function mumSpots(m: Rect): Array<[number, number, number]> {
+/** 菊：十六丛，四行四列，行列略不齐（数得清）。第 i 列自西往东、第 j 行自北往南，排成 i × 4 + j；浇菊（acts/yard.ts）照这里一丛不差地认 */
+export function mumSpots(m: Rect): Array<[number, number, number]> {
   const R = rand(1016), out: Array<[number, number, number]> = [];
   for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) out.push([m.x0 + ((i + 0.5) / 4) * (m.x1 - m.x0) + R.pm(0.2), m.z0 + ((j + 0.5) / 4) * (m.z1 - m.z0) + R.pm(0.22), R()]);
   return out;
+}
+
+/**
+ * 菊圃的行间：第 b 道在第 b − 1 行与第 b 行之间（b = 1…3；第 0 道在圃北边外头，不进圃）。
+ * z(x) 是这一道在 x 处的中线（照两边各丛的真位置，略有起伏）；e、w 是它在圃东、西两边的口上的 z。
+ */
+export function mumLanes(m: Rect): Array<{ e: number; w: number; z(x: number): number }> {
+  const s = mumSpots(m), at = (i: number, j: number) => s[i * 4 + j];
+  return [1, 2, 3].map((j) => {
+    const pts = [0, 1, 2, 3].map((i) => [(at(i, j - 1)[0] + at(i, j)[0]) / 2, (at(i, j - 1)[1] + at(i, j)[1]) / 2] as [number, number]);
+    const z = (x: number) => {
+      if (x <= pts[0][0]) return pts[0][1];
+      for (let i = 0; i < 3; i++) if (x <= pts[i + 1][0]) return lerp(pts[i][1], pts[i + 1][1], (x - pts[i][0]) / (pts[i + 1][0] - pts[i][0]));
+      return pts[3][1];
+    };
+    return { w: pts[0][1], e: pts[3][1], z };
+  });
 }
 
 /** 不随季节变的：豆架、垄（瓜架是屋舍那边搭的） */
@@ -309,7 +327,17 @@ export function fieldSet(se: Season, f: FieldPlan): FieldSet {
   // —— 菊圃：十六丛 ——
   if (f.mums) for (const [x, z, u] of mumSpots(f.mums)) {
     const y = f.ground(x, z);
-    if (wi) { for (let i = 0; i < 3; i++) put(wash, x + R.pm(0.14), y, z + R.pm(0.14), R.r(0.52, 0.7), F.juDry, [0.76, 0.69, 0.58], R.r(0.86, 1.05), 0.47, 0.5); continue; }
+    if (wi) {
+      for (let i = 0; i < 3; i++) put(wash, x + R.pm(0.14), y, z + R.pm(0.14), R.r(0.52, 0.7), F.juDry, [0.76, 0.69, 0.58], R.r(0.86, 1.05), 0.47, 0.5);
+      // 残菊与脚芽：另取一份随机数（上面那几笔、往后别处的笔都不变）。花色还是秋天那一丛的，干了、暗了、小了，侧着垂着
+      const W = rand(90210 + Math.round(u * 1e6)), c: RGB = u < 0.56 ? [0.93, 0.78, 0.4] : u < 0.88 ? [0.95, 0.92, 0.83] : [0.9, 0.73, 0.6];
+      for (let i = 0, m = 3 + W.i(2); i < m; i++) {
+        const a = W.r(0, TAU), d = Math.sqrt(W()) * 0.2;
+        extraPut(body, W, 1, big, x + Math.cos(a) * d, y + W.r(0.4, 0.58), z + Math.sin(a) * d, W.r(0.15, 0.21), W() < 0.6 ? P.juSide : W() < 0.5 ? P.ju0 : P.ju1, c, W.r(0.86, 0.98), 0, 0.5);
+      }
+      for (let i = 0; i < 2; i++) extraPut(wash, W, 1, big, x + W.pm(0.2), y, z + W.pm(0.2), W.r(0.2, 0.27), F.juLeaf, [0.66, 0.76, 0.52], W.r(0.82, 0.98), 0.47, 0.3);
+      continue;
+    }
     const h = sp ? 0.46 : su ? 0.68 : 0.8, n = sp ? 3 : 4;
     for (let i = 0; i < n; i++) put(wash, x + R.pm(0.12), y, z + R.pm(0.12), h * R.r(0.86, 1.04), F.juLeaf, sp ? [0.7, 0.82, 0.58] : [0.6, 0.73, 0.56], R.r(0.78, 1.05), 0.47, 0.4);
     if (su) for (let i = 0; i < 2; i++) put(body, x + R.pm(0.2), y + h * R.r(0.8, 0.95), z + R.pm(0.2), R.r(0.16, 0.2), P.juBud, [0.86, 0.9, 0.62], 1, 0, 0.5);

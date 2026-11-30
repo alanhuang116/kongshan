@@ -27,7 +27,7 @@ function groups(cards: FolkCard[], by: By): Array<{ key: string; name: string; s
     return out.filter((g) => g.cards.length);
   }
   const names = [...new Set(cards.map((c) => c.place))].sort((a, b) => (PLACE_ORDER.indexOf(a) + 1 || 99) - (PLACE_ORDER.indexOf(b) + 1 || 99));
-  return names.map((n) => ({ key: n, name: n, sub: n === '在家' ? '这会儿不在外头' : n === '村外' ? '不在村里' : '', cards: cards.filter((c) => c.place === n) }));
+  return names.map((n) => ({ key: n, name: n, sub: n === '在家' ? '此刻不在外头' : n === '村外' ? '不在村里' : '', cards: cards.filter((c) => c.place === n) }));
 }
 
 /** 托事的几种情形：在办（一点朱）、快办成了（半点）、办成了（一道勾）、要找他（别人托的，落在他身上） */
@@ -40,7 +40,7 @@ function Row({ c, open, onToggle, onJump }: { c: FolkCard; open: boolean; onTogg
     const k = getKs();
     if (!k) return;
     openSheet(null);
-    void seek(k, c.id).then((ok) => { if (!ok) k.note(`${c.name}那边这会儿过不去`, 'folk'); });
+    void seek(k, c.id).then((ok) => { if (!ok) k.note(`${c.name}那边此刻过不去`, 'folk'); });
   };
   const canGo = c.here || !!HOME_NAME[c.home];
   const now = [c.where, c.doing].filter(Boolean).join('，');
@@ -60,7 +60,7 @@ function Row({ c, open, onToggle, onJump }: { c: FolkCard; open: boolean; onTogg
             {c.plan.length > 0 && (
               <><dt>今日</dt><dd><ol className="folk-plan">{c.plan.map((s, i) => <li key={i} className={s.on ? 'is-on' : ''}><i>{s.when}</i><span>{s.where}，{s.doing}</span></li>)}</ol></dd></>
             )}
-            <dt>所好</dt><dd>{c.likes ? c.likes.join('、') : <span className="folk-dim">还不知道。送对了东西、熟了，才知道</span>}</dd>
+            <dt>所好</dt><dd>{c.likes ? c.likes.join('、') : <span className="folk-dim">尚不知晓。礼送对了，相熟了，自会知道</span>}</dd>
             {c.favors.length > 0 && (
               <><dt>托事</dt><dd className="folk-favors">{c.favors.map((f) => <p key={f.id}><b>{f.name}</b><em className={stateClass(f.state)}>{f.state}</em>{f.note && <small>{f.note}</small>}</p>)}</dd></>
             )}
@@ -69,7 +69,7 @@ function Row({ c, open, onToggle, onJump }: { c: FolkCard; open: boolean; onTogg
             )}
           </dl>
           <div className="folk-foot">
-            <span>{c.met ? `说过${c.met === 2 ? '两' : cn(c.met)}回话，上回是${c.last}` : '还没说过话'}{c.you ? `　他叫你「${c.you}」` : ''}</span>
+            <span>{c.met ? `说过${c.met === 2 ? '两' : cn(c.met)}回话，上回是${c.last}` : '尚未说过话'}{c.you ? `　他叫你「${c.you}」` : ''}</span>
             {canGo
               ? <span className="well"><button className="key is-main" onClick={go} data-testid={`folk-go-${c.id}`}>{c.here ? '去找他' : '去他家门口'}</button></span>
               : <button className="key" disabled data-testid={`folk-go-${c.id}`}>不在村里</button>}
@@ -106,9 +106,9 @@ export default function FolkSheet() {
     <Sheet title="村人簿" sub={`${cn(cards.length)}人${out ? `，${cn(out)}人在外头` : '，都在家'}${doing ? `　托事${cn(doing)}件` : ''}`} wide>
       <div className="seg folk-by" role="group" aria-label="怎么分">
         <button className={by === 'home' ? 'is-on' : ''} onClick={() => pick('home')} aria-pressed={by === 'home'} data-testid="folk-by-home">按家</button>
-        <button className={by === 'place' ? 'is-on' : ''} onClick={() => pick('place')} aria-pressed={by === 'place'} data-testid="folk-by-place">按此刻在哪</button>
+        <button className={by === 'place' ? 'is-on' : ''} onClick={() => pick('place')} aria-pressed={by === 'place'} data-testid="folk-by-place">按此刻所在</button>
       </div>
-      {cards.length === 0 && <p className="sheet-note">村里还没有人出来。</p>}
+      {cards.length === 0 && <p className="sheet-note">村里还没人出门。</p>}
       {tasks.length > 0 && (
         <section className="folk-tasks" aria-label="在办的托事">
           <h4>托事</h4>
@@ -132,7 +132,7 @@ export default function FolkSheet() {
           </ul>
         </section>
       ))}
-      <p className="sheet-note">情分不记数，只记几个字：初识、相熟、相得、知交。常来说说话，送对了东西，帮人办成一件事，都会近一些。名字前一点朱的，此刻在外头。</p>
+      <p className="sheet-note">情分不计数目，只分初识、相熟、相得、知交。常来说话，礼送得合意，托的事办得妥，都会亲近些。名前有朱点的，此刻在外头。</p>
     </Sheet>
   );
 }

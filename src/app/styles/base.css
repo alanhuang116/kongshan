@@ -131,7 +131,8 @@
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; height: 100%; background: var(--paper); overflow: hidden; overscroll-behavior: none; touch-action: none; }
+/* 长按不选字、不弹系统的菜单；要读的文字（面板、册页里的）照样能选 */
+html, body { margin: 0; height: 100%; background: var(--paper); overflow: hidden; overscroll-behavior: none; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 button:disabled { cursor: default; }
 button:focus-visible, [tabindex]:focus-visible { outline: 1px solid var(--mark); outline-offset: 3px; }
@@ -205,3 +206,13 @@ kbd { font: 500 11px/1 system-ui, sans-serif; white-space: nowrap; }
 @keyframes rise-x { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0.01s !important; } }
+
+/*
+ * 触屏上不做磨砂：每一片都要把底下的画读回来、糊一遍，画又一直在动，就成了每帧都做一回——又费又容易闪（iPhone 与微信里尤其）。
+ * 改成更实的纸，字照样读得清。
+ */
+@media (pointer: coarse) {
+  :root { --glass: rgba(246, 246, 245, 0.9); --glass-2: rgba(247, 247, 246, 0.955); }
+  :root[data-tone='night'] { --glass: rgba(19, 20, 23, 0.86); --glass-2: rgba(19, 20, 23, 0.93); }
+  *, *::before, *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+}

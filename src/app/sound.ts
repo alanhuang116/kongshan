@@ -67,11 +67,11 @@ export const defaultLevel = (id: string) => (id === 'qin' || id === 'people' ? 0
  */
 export interface Preset { id: string; name: string; note: string; levels: Record<string, number> }
 export const PRESETS: readonly Preset[] = [
-  { id: 'shanju', name: '山居', note: '平常的样子：风、水、鸟、虫与村里的鸡犬活计，跟着时辰天气自己起落；不出人声。', levels: { wind: 1, water: 1, birds: 1, insects: 1, weather: 1, village: 1, people: 0, qin: 0 } },
-  { id: 'ziran', name: '纯自然', note: '只有风、水、鸟、虫、雨雪。村里的动静、人声、琴笛都不出。', levels: { wind: 1, water: 1, birds: 1, insects: 1, weather: 1, village: 0, people: 0, qin: 0 } },
-  { id: 'mingxiang', name: '冥想', note: '很轻：水声在，风小一些，鸟只剩零星几声，偶尔远远的几下琴（多是泛音）。', levels: { wind: 0.5, water: 0.75, birds: 0.25, insects: 0.25, weather: 0.75, village: 0, people: 0, qin: 0.5 } },
-  { id: 'renjian', name: '人间', note: '村里的人声也出来：村塾的书声、远处说话、孩子笑；风水往后退一些。人声是现算的，听着不像就换回去。', levels: { wind: 0.75, water: 0.75, birds: 0.75, insects: 0.5, weather: 0.75, village: 1, people: 1, qin: 0 } },
-  { id: 'jing', name: '静', note: '几乎无声：只留一点风声水声，和你自己走路、做事的声音。', levels: { wind: 0.25, water: 0.25, birds: 0, insects: 0, weather: 0.25, village: 0, people: 0, qin: 0 } },
+  { id: 'shanju', name: '山居', note: '平常听的便是这一套：风水鸟虫、村里的鸡犬活计，随时辰天气起落，不出人声。', levels: { wind: 1, water: 1, birds: 1, insects: 1, weather: 1, village: 1, people: 0, qin: 0 } },
+  { id: 'ziran', name: '纯自然', note: '只留风水、鸟虫、雨雪；村里的动静、人声、琴笛都不出。', levels: { wind: 1, water: 1, birds: 1, insects: 1, weather: 1, village: 0, people: 0, qin: 0 } },
+  { id: 'mingxiang', name: '冥想', note: '极轻：水声仍在，风略小些，鸟只剩零星几声，偶有几声远琴，多是泛音。', levels: { wind: 0.5, water: 0.75, birds: 0.25, insects: 0.25, weather: 0.75, village: 0, people: 0, qin: 0.5 } },
+  { id: 'renjian', name: '人间', note: '添上村里的人声：村塾书声、远处说话、孩子笑，风水略退。人声是算出来的，听着不像，换回去便是。', levels: { wind: 0.75, water: 0.75, birds: 0.75, insects: 0.5, weather: 0.75, village: 1, people: 1, qin: 0 } },
+  { id: 'jing', name: '静', note: '几近无声：只留些风声水声，和你自己走路、做事的声响。', levels: { wind: 0.25, water: 0.25, birds: 0, insects: 0, weather: 0.25, village: 0, people: 0, qin: 0 } },
 ];
 /** 此刻这几样（ids）的大小正好是哪一套；都不是就 null */
 export function presetOf(levels: Record<string, number>, ids: readonly string[]): Preset | null {

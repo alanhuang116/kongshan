@@ -65,7 +65,11 @@ function readAnchor(): Anchor | null {
   try {
     const o = JSON.parse(raw) as Partial<Anchor>;
     if (o && o.v === 1 && typeof o.revision === 'number' && typeof o.hash === 'string') {
-      return { v: 1, revision: o.revision, hash: o.hash };
+      const anchor: Anchor = { v: 1, revision: o.revision, hash: o.hash };
+      // 老锚没有 bound：保持 undefined，对账时按"无从判断归属"处理，不当成换了账号
+      if (typeof o.bound === 'string') anchor.bound = o.bound;
+      else if (o.bound === null) anchor.bound = null;
+      return anchor;
     }
   } catch {
     // 坏了就当没有：多推一次而已
@@ -152,6 +156,38 @@ export function stop(): void {
   session = null;
 }
 
+/**
+ * 同步连不上时在画面下沿留一行原因（十秒后自己消失，不挡操作）。
+ * 手机上没法开 console，"什么都没发生"是最难查的故障——这一行就是给那种时候用的。
+ */
+function syncNotice(text: string): void {
+  try {
+    const el = document.createElement('div');
+    el.textContent = text;
+    el.style.cssText = [
+      'position:fixed',
+      'left:50%',
+      'bottom:calc(12px + env(safe-area-inset-bottom, 0px))',
+      'transform:translateX(-50%)',
+      'max-width:86vw',
+      'padding:6px 10px',
+      'border-radius:6px',
+      'background:rgba(20,16,12,.78)',
+      'color:#efe6d8',
+      'font:12px/1.6 system-ui,-apple-system,"PingFang SC",sans-serif',
+      'white-space:nowrap',
+      'overflow:hidden',
+      'text-overflow:ellipsis',
+      'pointer-events:none',
+      'z-index:4001',
+    ].join(';');
+    document.body.appendChild(el);
+    window.setTimeout(() => el.remove(), 10000);
+  } catch {
+    // 提示只是辅助，画不出来不影响游戏
+  }
+}
+
 async function boot(): Promise<void> {
   const apiBase = (import.meta.env.VITE_ANLEWO_SYNC_API ?? '').trim();
   const id = await ensureId();
@@ -163,25 +199,48 @@ async function boot(): Promise<void> {
   const client = new SyncClient({ base: apiBase || '/api/anlewo', uid: id.uid, credential: id.key });
 
   // 统一身份：六爻 / 知己登录过的话，父域 SSO cookie 还在，这里直接认人（免登录）；
-  // 没有就打开邮箱登录/留名。身份服务没开或连不上时不弹窗，本地游戏照常。
-  if (await client.identityOn()) {
-    const known = await client.identitySession();
-    let user = known.ok ? known.user : null;
-    if (!user) {
+  // 没有就打开邮箱登录/留名。
+  // 判据只认 /identity/session 本身，不再先问 /health：/health 也是一次跨域请求，
+  // 被宿主（TapTap 容器、沙箱 iframe）拦掉时会把整段登录一起跳过，界面上一点动静都没有。
+  // 身份服务没开（identity_disabled）时不弹窗；请求压根没通（error）/超时/来源被拒时不弹，
+  // 但在角上留一行原因，免得再出现「什么都没发生」。
+  const known = await client.identitySession();
+  let user = known.ok ? known.user : null;
+  if (!known.ok) {
+    if (known.code === 'not_logged_in') {
       const done = await openLogin(client);
       if (!done) {
         console.debug('[anlewo-sync] 没登录：这次不同步（本地照旧）');
         return;
       }
       user = done.user;
+    } else if (known.code !== 'identity_disabled') {
+      console.warn(`[anlewo-sync] 登录态读不到：${known.code}（${apiBase || '/api/anlewo'}）`);
+      syncNotice(`云存档未连接（${known.code === 'network_down' ? '网络不通' : known.code}）`);
     }
-    setSyncState({ user });
   }
+  if (user) setSyncState({ user });
 
   const reg = await registerWithRetry(client);
   if (!reg.ok) {
     console.debug('[anlewo-sync] 注册没成（不影响本地），先不同步', reg.status, reg.code);
     return;
+  }
+
+  /**
+   * 这台机器现在挂在谁名下：已绑定身份就是身份 id，匿名期是 null。
+   * `/identity/login|signup` 里的绑定赶在 `/link` 之前，新设备那一刻还没有 sync_key 行，绑不上；
+   * 免登录（六爻/知己登录过）则压根不经过登录弹窗。所以 `/link` 之后必须补这一次幂等认领，
+   * 否则档会永远停在匿名键上、"跟着账号走"不成立。失败只记一行，下次开页面自然重试。
+   */
+  let bound: string | null = reg.data.boundIdentity ?? null;
+  if (user && bound === null) {
+    const claimed = await client.claimIdentity();
+    if (claimed.ok) {
+      bound = claimed.data.boundIdentity ?? null;
+    } else {
+      console.debug('[anlewo-sync] 认领到账号没成（不影响本地，下次开页面再试）', claimed.status, claimed.code);
+    }
   }
 
   // 上限取小的那个：服务端报的是「库里的 CHECK 与服务端常量取小」，问不到就只用本地默认值。
@@ -233,7 +292,7 @@ async function boot(): Promise<void> {
       lastPushed = text;
       snapshotNext = false;
       conflictRetried = false;
-      writeAnchor({ v: 1, revision: r.revision, hash: hashText(text) });
+      writeAnchor({ v: 1, revision: r.revision, hash: hashText(text), bound });
       overLimitLogged = false;
       setSyncState({ overLimit: false, lastPushAt: Date.now(), lastError: null });
       return;
@@ -323,7 +382,15 @@ async function boot(): Promise<void> {
     { raw: localRaw, hash: localHash },
     { ok: remote.ok, data: remote.ok ? remote.data : null },
     anchor,
+    bound,
   );
+
+  if (decision.reason === 'owner-changed-no-remote') {
+    // 这台机器上换过账号，而新账号名下还没有档：本机这份属于上一个账号，推上去就是串档。
+    // 本轮只本地玩、不同步（服务端一个字不写、本地也不动），下次开页面还是同一判据。
+    console.debug('[anlewo-sync] 本机存档属于上一个账号，本轮不向当前账号推送');
+    return;
+  }
 
   if (decision.action === 'adopt' && remote.ok && remote.data) {
     // 先确认"恢复之后确实能重载"，再动本地（P1-A）：只写 localStorage 而重载不了的话，
@@ -334,7 +401,7 @@ async function boot(): Promise<void> {
     }
     const text = JSON.stringify(remote.data.payload);
     writeLocal(SAVE_KEY, text);
-    writeAnchor({ v: 1, revision: remote.data.revision, hash: hashText(text) });
+    writeAnchor({ v: 1, revision: remote.data.revision, hash: hashText(text), bound });
     console.debug('[anlewo-sync] 按服务端那份放回本地（revision', remote.data.revision, '·', decision.reason, '），重载后由 load() 接住');
     try {
       location.reload();

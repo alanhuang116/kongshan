@@ -98,7 +98,7 @@ export function create(k: Anlewo): Act | null {
   let fresh = true;
   const count = () => (mode() === 'leaf' ? leaves.filter((l) => l.piled).length : segDone.filter(Boolean).length);
   const total = () => (mode() === 'leaf' ? leaves.length : SEG);
-  const show = (hint?: string) => set({ title: mode() === 'snow' ? '扫雪' : '扫叶', hint: hint ?? (mode() === 'snow' ? '从堂前往柴门扫出一条路' : '把叶子都扫到老梅底下'), progress: count() / total(), hold: { id: 'sweep', label: '扫' }, keys: [{ key: 'W A S D', label: '走' }, { key: '空格', label: '原地扫' }], tags: mode() === 'leaf' ? [{ id: 'pile', text: '扫到这里', x: PILE.x, y: PILE.y + 0.5, z: PILE.z, kind: 'hot' }] : [], choices: [{ id: 'done', label: '放下竹帚' }] });
+  const show = (hint?: string) => set({ title: mode() === 'snow' ? '扫雪' : '扫叶', hint: hint ?? (mode() === 'snow' ? '从堂前往柴门，扫出一条路' : '把落叶都扫到老梅树下'), progress: count() / total(), hold: { id: 'sweep', label: '扫' }, keys: [{ key: 'W A S D', label: '走' }, { key: '空格', label: '原地扫' }], tags: mode() === 'leaf' ? [{ id: 'pile', text: '扫到这里', x: PILE.x, y: PILE.y + 0.5, z: PILE.z, kind: 'hot' }] : [], choices: [{ id: 'done', label: '放下竹帚' }] });
 
   const act: Act & { on(): boolean } = {
     id: 'broom', name: '扫院', anchor: broom.getWorldPosition(V()).add(V(0, 0.2, 0.3)), spot: { x: broom.getWorldPosition(V()).x + 0.2, z: SITE.hall.z + SITE.hall.d / 2 + 0.95, yaw: Math.PI }, radius: 2.4, state, free: true,
@@ -193,7 +193,7 @@ export function create(k: Anlewo): Act | null {
     const r = playGet<{ n?: number }>(k, 'sweep', {});
     playSet(k, 'sweep', { ...r, n: (r.n ?? 0) + 1, day: k.day, kind: m });
     k.log({ kind: 'play', text: m === 'snow' ? '扫雪，从堂前到柴门扫出一条路' : '扫院，落叶扫成一堆' });
-    set({ title: m === 'snow' ? '扫雪' : '扫叶', text: m === 'snow' ? '从堂前到柴门，扫出一条土路来。' : '叶子扫成一堆，堆在老梅底下。', choices: [{ id: 'done', label: '放下竹帚' }], done: true });
+    set({ title: m === 'snow' ? '扫雪' : '扫叶', text: m === 'snow' ? '从堂前到柴门，扫出一条土路。' : '落叶扫作一堆，拢在老梅树下。', choices: [{ id: 'done', label: '放下竹帚' }], done: true });
   }
 
   // —— 每帧：竹帚跟着手；不做的时候落叶照常在那里 ——
