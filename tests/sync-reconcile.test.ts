@@ -70,6 +70,58 @@ describe('首轮对账', () => {
   });
 });
 
+describe('换账号（归属变了）', () => {
+  const A = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  const B = '11111111-2222-4333-8444-555555555555';
+  const anchored = (revision: number, hash: string, bound: string | null): Anchor => ({ v: 1, revision, hash, bound });
+
+  it('账号从 A 换成 B：只采纳 B 名下那份，绝不把 A 的档推给 B', () => {
+    const d = decideReconcile(
+      { raw: LOCAL, hash: H_LOCAL },
+      { ok: true, data: remoteAt(5) },
+      anchored(9, H_LOCAL, A),
+      B,
+    );
+    expect(d.action).toBe('adopt');
+    expect(d.reason).toBe('owner-changed');
+    expect(d.baseRevision).toBe(5);
+  });
+
+  it('换到没有档的账号：本轮不同步（既不清本地、也不 push-first 串档）', () => {
+    const d = decideReconcile(
+      { raw: LOCAL, hash: H_LOCAL },
+      { ok: true, data: null },
+      anchored(9, H_LOCAL, A),
+      B,
+    );
+    expect(d.action).toBe('noop');
+    expect(d.reason).toBe('owner-changed-no-remote');
+    expect(d.baseRevision).toBe(0);
+  });
+
+  it('匿名 → 绑定同一个身份：归属没变，仍走原来的规则（推本地）', () => {
+    const d = decideReconcile(
+      { raw: LOCAL, hash: H_LOCAL },
+      { ok: true, data: remoteAt(9) },
+      anchored(7, hashText('old'), null),
+      null,
+    );
+    expect(d.action).toBe('push');
+    expect(d.baseRevision).toBe(9);
+  });
+
+  it('老锚没有 bound 字段（本次发版前写的）：无从判断，按原规则走，不当成换账号', () => {
+    const d = decideReconcile(
+      { raw: LOCAL, hash: H_LOCAL },
+      { ok: true, data: remoteAt(9) },
+      anchorAt(7, H_LOCAL),
+      A,
+    );
+    expect(d.action).toBe('adopt');
+    expect(d.reason).toBe('local-unchanged-remote-ahead');
+  });
+});
+
 describe('文本摘要', () => {
   it('同样内容摘要稳定', () => {
     expect(hashText(LOCAL)).toBe(hashText(LOCAL));

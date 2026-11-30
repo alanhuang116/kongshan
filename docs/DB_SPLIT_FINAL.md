@@ -13,7 +13,7 @@
 
 > **库按"身份库不动、业务独立成库、库内不拆 schema"切；存档延续整包 JSONB 单表（不分 world、不建 GIN）。**
 >
-> **接缝不再是"跨库外键"，而是三层：① 应用层走标准 OIDC（token → `/userinfo`）拿到统一身份 `users.id(uuid)`；② 业务库 `anlewo_identity_link` 关联表把本地稳定键 `local_uid` 与这个 `identity_uid` 写进同一行，完成"用户对应"；③ 存档表 `anlewo_save.user_id` 指向 `local_uid`，从而经关联表间接关联到统一身份 user_id。全程无跨库 FK、无身份库写入。**
+> **接缝不再是"跨库外键"，而是三层：① 应用层走标准 OIDC（token → `/userinfo`）拿到统一身份 `users.id(uuid)`；② 业务库 `anlewo_identity_link` 关联表把本地稳定键 `local_uid` 与这个 `identity_uid` 写进同一行，完成"用户对应"；③ 存档表 `anlewo_save.user_id` 存**归属键 owner**——已绑定身份就是 `identity_uid`（一个真实用户一份档），匿名期才是 `local_uid`（V7 起；V1 时期一律存 `local_uid`）。全程无跨库 FK、无身份库写入。**
 >
 > **本期交付性质：DDL 结构预留 + OIDC 对接契约定义；运行时零改动、零数据搬迁、身份对接默认关闭。** 不交付可运行登录闭环、不交付数据搬迁、不交付 token 换取代码。
 
@@ -274,21 +274,22 @@ CREATE INDEX IF NOT EXISTS anlewo_device_user_idx ON anlewo_device (user_id);
 ### 5.3 关联表如何"把 user_id 关联上"（核心）
 
 ```
-本地匿名期                          统一身份登录后（应用层对接）
+本地匿名期                          统一身份登录后（应用层对接 + 认领）
 ─────────────────                  ──────────────────────────────
-local_uid = 客户端 uuid            local_uid 不变（老存档不搬家）
+local_uid = 客户端 uuid            local_uid 不变（设备键永远不变）
 identity_uid = NULL                identity_uid = /userinfo.user.id
 status = 'anonymous'               status = 'bound'
                                    provider/issuer/subject/bound_at 填全
         │                                        │
-        └── anlewo_save.user_id = local_uid ─────┘
-            存档 → 关联表(local_uid) → identity_uid(统一身份 user_id)
+   anlewo_save.user_id = local_uid      anlewo_save.user_id = identity_uid
+   （匿名期先这么存）                    （绑定时认领：行改挂在身份名下）
 ```
 
-- **一条存档通过 `user_id` 找到 `anlewo_identity_link.local_uid`，该行的 `identity_uid` 就是统一身份 user_id**——这就是"有张表记录存档把 user_id 关联上"的落点。
-- **绑定零改业务表、零改存档数据**：只 upsert `anlewo_identity_link` 一行；`anlewo_save` / `anlewo_ink` 一列不动、一行不迁。
-- **多设备**：一个 `identity_uid` 可挂多个 `local_uid`（N:1，普通索引）；同步层按 `identity_uid` 归集该用户各设备的存档，取 revision 最新者。
-- **无跨库 FK**：`identity_uid` 是逻辑外键。引用完整性由"应用层先验证 token 并成功调用 `/userinfo`，才写入 identity_uid"保证——**写入前 user_id 必真实存在**（F11 的 issuer/sub/status 校验已挡住伪造）。
+- **`user_id` 是归属键 owner**：`status='bound'` 时 = `identity_uid`，否则 = `local_uid`。服务端在每次请求里按 `anlewo_identity_link` 解析（`db.mjs` 的 `ownerOf`），客户端仍然只报 uid + `sync_key`，永远不上报也看不到身份 id。
+- **一个真实用户一份档**：同一身份的第二台设备绑定时不再新建档，而是走已有对账（本地没改 → 采纳账户那份；本地改过 → 本地优先、覆盖前留 `snapshot`）。设备自己那份匿名档在绑定事务里被"认领"：账户名下没档就直接换主键，有档就整版落 `save_snapshot(reason='pre_claim')` 后删行。
+- **`anlewo_ink` / `anlewo_device` 同口径**（V7 起也按 owner 落库）；`anlewo_sync_key` 仍按 `local_uid`——凭证属于这台设备，不属于这个人。
+- **多设备**：一个 `identity_uid` 可挂多个 `local_uid`（N:1，普通索引），但只对应一份 `anlewo_save`。
+- **无跨库 FK**：`identity_uid` 是逻辑外键，所以 V7 去掉了 `anlewo_save/snapshot/ink/device` 上指向 `link(local_uid)` 的物理外键。引用完整性由"应用层先验证 token 并成功调用 `/userinfo`，才写入 identity_uid"保证——**写入前 user_id 必真实存在**（F11 的 issuer/sub/status 校验已挡住伪造）。
 
 ### 5.4 对接时序（将来启用时；本期不实现代码）
 
