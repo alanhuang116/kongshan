@@ -2,21 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 
-// 包内不带 webfont：把所有 styles/fonts.css 的引用换成空样式，字体走系统回退
-const dropWebfonts = {
-  name: 'minitool-drop-webfonts',
-  enforce: 'pre' as const,
-  resolveId(id: string) {
-    if (/\/styles\/fonts\.css$/.test(id)) return '\0minitool-empty-fonts.css';
-    return null;
-  },
-  load(id: string) {
-    if (id === '\0minitool-empty-fonts.css') return '/* 小工具包内不带 webfont */';
-    return null;
-  },
-};
-
-// 小红书小工具构建：单文件经典脚本（IIFE）+ 独立 CSS，包内不放 webfont。
+// 小红书小工具构建：单文件经典脚本（IIFE）+ 独立 CSS，字体随包（woff2 按 unicode-range 分片）。
 // 与主构建（vite.config.ts）互不影响：主构建仍是 GitHub Pages 用的多分包 ES module。
 export default defineConfig({
   base: './',
@@ -27,7 +13,7 @@ export default defineConfig({
     // 小工具包内没有 audio/xinjing.mp3，探测分支整段不生效
     __KS_HAS_XINJING__: 'false',
   },
-  plugins: [dropWebfonts, react()],
+  plugins: [react()],
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
@@ -37,18 +23,20 @@ export default defineConfig({
     target: 'es2017',
     sourcemap: false,
     cssCodeSplit: false,
-    assetsInlineLimit: 4096,
-    lib: {
-      entry: fileURLToPath(new URL('./src/minitool/main.tsx', import.meta.url)),
-      name: 'Anlewo',
-      formats: ['iife'],
-      fileName: () => 'app.js',
-      cssFileName: 'style',
-    },
+    // 字体必须落成独立 woff2 文件：lib 模式会无条件把资源 base64 内联进 CSS，
+    // 7.8MiB 字体被撑成 19.9MiB CSS，zip 直接超限；改用普通构建 + iife 输出可控
+    assetsInlineLimit: 0,
+    modulePreload: false,
     rollupOptions: {
+      input: fileURLToPath(new URL('./src/minitool/main.tsx', import.meta.url)),
       output: {
+        format: 'iife',
+        name: 'Anlewo',
         inlineDynamicImports: true,
-        assetFileNames: 'assets/[name][extname]',
+        entryFileNames: 'app.js',
+        chunkFileNames: 'assets/[name].js',
+        assetFileNames: (info) =>
+          info.names?.[0]?.endsWith('.css') ? 'assets/style.css' : 'assets/[name][extname]',
       },
     },
   },
