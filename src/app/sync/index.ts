@@ -65,7 +65,11 @@ function readAnchor(): Anchor | null {
   try {
     const o = JSON.parse(raw) as Partial<Anchor>;
     if (o && o.v === 1 && typeof o.revision === 'number' && typeof o.hash === 'string') {
-      return { v: 1, revision: o.revision, hash: o.hash };
+      const anchor: Anchor = { v: 1, revision: o.revision, hash: o.hash };
+      // 老锚没有 bound：保持 undefined，对账时按"无从判断归属"处理，不当成换了账号
+      if (typeof o.bound === 'string') anchor.bound = o.bound;
+      else if (o.bound === null) anchor.bound = null;
+      return anchor;
     }
   } catch {
     // 坏了就当没有：多推一次而已
@@ -259,6 +263,22 @@ async function boot(): Promise<void> {
     return;
   }
 
+  /**
+   * 这台机器现在挂在谁名下：已绑定身份就是身份 id，匿名期是 null。
+   * `/identity/login|signup` 里的绑定赶在 `/link` 之前，新设备那一刻还没有 sync_key 行，绑不上；
+   * 免登录（六爻/知己登录过）则压根不经过登录弹窗。所以 `/link` 之后必须补这一次幂等认领，
+   * 否则档会永远停在匿名键上、"跟着账号走"不成立。失败只记一行，下次开页面自然重试。
+   */
+  let bound: string | null = reg.data.boundIdentity ?? null;
+  if (user && bound === null) {
+    const claimed = await client.claimIdentity();
+    if (claimed.ok) {
+      bound = claimed.data.boundIdentity ?? null;
+    } else {
+      console.debug('[anlewo-sync] 认领到账号没成（不影响本地，下次开页面再试）', claimed.status, claimed.code);
+    }
+  }
+
   // 上限取小的那个：服务端报的是「库里的 CHECK 与服务端常量取小」，问不到就只用本地默认值。
   // 滚动发布时库/服务端可能还停在旧上限，这时按旧的停推，好过推上去撞 413（只留一行 console.debug）。
   const pushLimit = Math.min(SYNC_PUSH_LIMIT, (await client.payloadLimit()) ?? Number.POSITIVE_INFINITY);
@@ -308,7 +328,7 @@ async function boot(): Promise<void> {
       lastPushed = text;
       snapshotNext = false;
       conflictRetried = false;
-      writeAnchor({ v: 1, revision: r.revision, hash: hashText(text) });
+      writeAnchor({ v: 1, revision: r.revision, hash: hashText(text), bound });
       overLimitLogged = false;
       setSyncState({ overLimit: false, lastPushAt: Date.now(), lastError: null });
       return;
@@ -398,7 +418,15 @@ async function boot(): Promise<void> {
     { raw: localRaw, hash: localHash },
     { ok: remote.ok, data: remote.ok ? remote.data : null },
     anchor,
+    bound,
   );
+
+  if (decision.reason === 'owner-changed-no-remote') {
+    // 这台机器上换过账号，而新账号名下还没有档：本机这份属于上一个账号，推上去就是串档。
+    // 本轮只本地玩、不同步（服务端一个字不写、本地也不动），下次开页面还是同一判据。
+    console.debug('[anlewo-sync] 本机存档属于上一个账号，本轮不向当前账号推送');
+    return;
+  }
 
   if (decision.action === 'adopt' && remote.ok && remote.data) {
     // 先确认"恢复之后确实能重载"，再动本地（P1-A）：只写 localStorage 而重载不了的话，
@@ -409,7 +437,7 @@ async function boot(): Promise<void> {
     }
     const text = JSON.stringify(remote.data.payload);
     writeLocal(SAVE_KEY, text);
-    writeAnchor({ v: 1, revision: remote.data.revision, hash: hashText(text) });
+    writeAnchor({ v: 1, revision: remote.data.revision, hash: hashText(text), bound });
     console.debug('[anlewo-sync] 按服务端那份放回本地（revision', remote.data.revision, '·', decision.reason, '），重载后由 load() 接住');
     try {
       location.reload();

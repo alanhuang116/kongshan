@@ -27,6 +27,11 @@ export interface Anchor {
   v: 1;
   revision: number;
   hash: string;
+  /**
+   * 当时这份档挂在哪个账号下（已绑定身份就是身份 id，匿名期是 null）。
+   * 老锚没有这个字段——那时无从判断归属，调用方据 undefined 走原来的规则，不当成"换了账号"。
+   */
+  bound?: string | null;
 }
 
 export type ReconcileAction =
@@ -70,23 +75,35 @@ export function hashText(s: string): string {
  * @param local  {raw: localStorage 里的文本（没有就是 null）, hash: 该文本的摘要}
  * @param remote {ok: 拉取成功没有, data: 服务端那一份（没有就是 null）}
  * @param anchor 本机会话锚（第一次来就是 null）
+ * @param bound  这一轮这台设备归谁：已绑定身份 = 身份 id，匿名期 = null；
+ *               不传表示调用方不关心归属（老测试/老调用方）。
  */
 export function decideReconcile(
   local: { raw: string | null; hash: string },
   remote: { ok: boolean; data: RemoteLike | null },
   anchor: Anchor | null,
+  bound?: string | null,
 ): Decision {
   // 拉不到服务端：这一轮别动（本地是唯一真相源，等下一次变动再说）
   if (!remote.ok) return { action: 'noop', reason: 'remote-unavailable', baseRevision: anchor?.revision ?? 0 };
 
+  // 这台机器上换过账号：本机的档属于上一个账号，绝不能推给现在这个人（否则就是串档）。
+  // 只认"锚里明确记过归属"的情况；老锚没有 bound，无从判断，照原来的规则走。
+  const ownerChanged = bound !== undefined && anchor !== null && anchor.bound !== undefined
+    && (anchor.bound ?? null) !== (bound ?? null);
+
   // 服务端还没有这一份
   if (!remote.data) {
+    if (ownerChanged) return { action: 'noop', reason: 'owner-changed-no-remote', baseRevision: 0 };
     return local.raw
       ? { action: 'push-first', reason: 'remote-empty-local-has', baseRevision: 0 }
       : { action: 'noop', reason: 'both-empty', baseRevision: 0 };
   }
 
   const rev = remote.data.revision;
+
+  // 换了账号：只采纳账号名下这一份，绝不把上一个人的档推上去
+  if (ownerChanged) return { action: 'adopt', reason: 'owner-changed', baseRevision: rev };
 
   // 本机这一份没了（换浏览器 / 清了站点数据）：采纳服务端
   if (!local.raw) return { action: 'adopt', reason: 'local-empty', baseRevision: rev };

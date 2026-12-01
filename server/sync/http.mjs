@@ -32,6 +32,7 @@ import {
   insertSaveInitial,
   latestSaveByIdentity,
   listInk,
+  ownerOf,
   readSave,
   registerLink,
   replaceSave,
@@ -146,6 +147,9 @@ export function createApp({ config, pool, limiter, fetchImpl = globalThis.fetch,
    *   sync_key → 与 anlewo_sync_key.key_hash 定长比对；
    *   OIDC token → 开关关着直接 501（不发任何外网请求），开着才去 /userinfo 换 user.id，
    *   换到的 identity_uid 必须正好指向请求头报的那个 local_uid（uid 不是凭证，C1）。
+   *
+   * 返回值里 `owner` 是**业务归属键**（V7 起）：已绑定身份＝身份库 users.user_id，否则＝local_uid。
+   * 存档/笔迹按它落库；客户端仍然只报 uid，永远看不到也不上报身份 id。
    */
   async function authenticate(req, uid) {
     const cred = parseAuthorization(req.headers.authorization);
@@ -156,7 +160,7 @@ export function createApp({ config, pool, limiter, fetchImpl = globalThis.fetch,
       if (!hash || !keyMatches(cred.value, hash)) throw new HttpError(401, 'bad_credential');
       const link = await findLink(pool, uid);
       if (!link) throw new HttpError(401, 'bad_credential');
-      return { uid, status: link.status, identityUid: link.identity_uid ?? null };
+      return { uid, owner: ownerOf(link), status: link.status, identityUid: link.identity_uid ?? null };
     }
 
     if (!config.identityEnabled) throw new HttpError(501, 'identity_disabled');
@@ -164,7 +168,7 @@ export function createApp({ config, pool, limiter, fetchImpl = globalThis.fetch,
     if (!info.ok) throw new HttpError(502, 'identity_unavailable');
     const link = await findLinkByIdentity(pool, info.userId);
     if (!link || link.local_uid !== uid) throw new HttpError(401, 'bad_credential');
-    return { uid, status: link.status, identityUid: link.identity_uid ?? null };
+    return { uid, owner: ownerOf(link), status: link.status, identityUid: link.identity_uid ?? null };
   }
 
   // ---------------------------------------------------------------- 端点
@@ -199,6 +203,9 @@ export function createApp({ config, pool, limiter, fetchImpl = globalThis.fetch,
       schema: {
         tables: healthSchema ? (healthSchema.missing.length === 0 ? 'ok' : `missing:${healthSchema.missing.join(',')}`) : 'down',
         payloadLimit: healthSchema ? (healthSchema.payloadLimit ? 'ok' : 'missing') : 'down',
+        // V7 归属键（存档跟着身份 user_id 走）与 V6 多设备：缺任何一个，写档都会走错键
+        owner: healthSchema ? (healthSchema.ownerV7 ? 'ok' : 'missing') : 'down',
+        multiDevice: healthSchema ? (healthSchema.multiDeviceV6 ? 'ok' : 'missing') : 'down',
         // 真上限（库里的 CHECK 与服务端常量取小）：客户端拿它当自己的门槛，
         // 滚动发布时库/服务端还没跟上，客户端就按旧上限停推，而不是推上去换一个 413
         payloadLimitBytes: healthSchema ? healthSchema.payloadLimitBytes : null,
@@ -264,7 +271,7 @@ export function createApp({ config, pool, limiter, fetchImpl = globalThis.fetch,
       }
       // 老身份再来报到的路上也要刷新设备台账（原来是创建的同一刻才写，之后永不更新）
       if (!out.created && device) {
-        await touchDevice(pool, { deviceId: device.deviceId, uid, kind: device.kind, label: device.label });
+        await touchDevice(pool, { deviceId: device.deviceId, owner: ownerOf(out.link), kind: device.kind, label: device.label });
       }
       send(res, 200, {
         uid: out.link.local_uid,
@@ -289,7 +296,7 @@ export function createApp({ config, pool, limiter, fetchImpl = globalThis.fetch,
 
   /** GET /save —— 没记录就 204（客户端据此知道自己这边是首发） */
   async function handleSaveGet(req, res, ctx) {
-    const row = await readSave(pool, ctx.uid);
+    const row = await readSave(pool, ctx.owner);
     if (!row) return sendEmpty(res, 204);
     send(res, 200, row);
   }
@@ -321,17 +328,17 @@ export function createApp({ config, pool, limiter, fetchImpl = globalThis.fetch,
     const replace = body.snapshotBefore === true;
 
     let revision = null;
-    if (base === 0) revision = await insertSaveInitial(pool, { uid: ctx.uid, payloadJson, clientId });
+    if (base === 0) revision = await insertSaveInitial(pool, { owner: ctx.owner, payloadJson, clientId });
     // 首次插入撞上"已经有了"，或本来就 base>0：都走 CAS 更新
     if (revision === null) {
       revision = replace
-        ? await replaceSave(pool, { uid: ctx.uid, payloadJson, baseRevision: base, clientId })
-        : await updateSaveCas(pool, { uid: ctx.uid, payloadJson, baseRevision: base, clientId });
+        ? await replaceSave(pool, { owner: ctx.owner, payloadJson, baseRevision: base, clientId })
+        : await updateSaveCas(pool, { owner: ctx.owner, payloadJson, baseRevision: base, clientId });
     }
 
     if (revision === null) {
       // 这一路没有发生写入，所以不留快照（没信息量）；真正被覆盖的版本由 replaceSave 在那一个事务里留底
-      const cur = await readSave(pool, ctx.uid);
+      const cur = await readSave(pool, ctx.owner);
       return send(res, 409, {
         error: 'conflict',
         revision: cur?.revision ?? 0,
@@ -367,7 +374,7 @@ export function createApp({ config, pool, limiter, fetchImpl = globalThis.fetch,
     if (Buffer.byteLength(charsJson, 'utf8') > MAX_INK_BYTES) throw new HttpError(413, 'ink_too_large');
 
     const pieceHash = sha256Hex(pieceKey);
-    const updatedAt = await upsertInk(pool, { uid: ctx.uid, pieceHash, pieceKey, charsJson, charTotal });
+    const updatedAt = await upsertInk(pool, { owner: ctx.owner, pieceHash, pieceKey, charsJson, charTotal });
     send(res, 200, { pieceHash, updatedAt });
   }
 
@@ -375,7 +382,7 @@ export function createApp({ config, pool, limiter, fetchImpl = globalThis.fetch,
   async function handleInkGet(req, res, ctx, url) {
     const raw = Number.parseInt(url.searchParams.get('limit') ?? '20', 10);
     const limit = Number.isFinite(raw) ? Math.max(1, Math.min(100, raw)) : 20;
-    const rows = await listInk(pool, ctx.uid, limit);
+    const rows = await listInk(pool, ctx.owner, limit);
     send(res, 200, { items: rows });
   }
 
@@ -559,8 +566,41 @@ export function createApp({ config, pool, limiter, fetchImpl = globalThis.fetch,
     await afterIdentityAuth(req, res, out);
   }
 
-  /** GET /identity/session：这枚 SSO cookie 是谁（未登录就 401）；认出来顺手续一张新票 */
-  async function handleIdentitySession(req, res) {
+  /**
+   * POST /identity/claim —— 凭 SSO cookie 把这台设备认领到当前登录的身份上（幂等）。
+   *
+   * 为什么需要这个端点：绑定原来只发生在 `/identity/login|signup` 里，而客户端 boot 是
+   * "先看登录态、后 /link"，且父域 cookie 在（六爻/知己登录过）时根本不弹登录——
+   * 这两条最常见的路上 `anlewo_sync_key` 行还不存在，`bindThisDevice` 只能返回 false，
+   * 之后再也不会有第二次机会，档就永远停在匿名键上。
+   *
+   * 因此：cookie 负责"这个人是谁"，uid + sync_key 负责"这台机器归谁"，两个都对了才认领。
+   * 失败不改登录结果；客户端下次开页面会再试一次。
+   */
+  async function handleClaim(req, res) {
+    requireIdentity();
+    const uid = requireUid(req);
+    const cred = parseAuthorization(req.headers.authorization);
+    if (!cred || cred.kind !== 'sync_key') throw new HttpError(401, 'bad_credential');
+    const hash = await findKeyHash(pool, uid);
+    if (!hash || !keyMatches(cred.value, hash)) throw new HttpError(401, 'bad_credential');
+
+    const token = readCookie(req.headers.cookie, SSO_COOKIE);
+    if (!token) throw new HttpError(401, 'not_logged_in');
+    const info = await userinfo(config, token, { fetchImpl });
+    if (!info.ok) throw new HttpError(401, 'not_logged_in');
+
+    const out = await bindLink(pool, {
+      uid,
+      identityUid: info.user.id,
+      issuer: config.identityIssuer,
+      subject: info.user.id,
+    });
+    if (!out.ok) throw new HttpError(404, out.reason === 'not_found' ? 'not_found' : 'bad_uid');
+    send(res, 200, { uid, status: 'bound', boundIdentity: info.user.id });
+  }
+
+  /** GET /identity/session：这枚 SSO cookie 是谁（未登录就 401）；认出来顺手续一张新票 */  async function handleIdentitySession(req, res) {
     requireIdentity();
     const token = readCookie(req.headers.cookie, SSO_COOKIE);
     if (!token) throw new HttpError(401, 'not_logged_in');
@@ -620,6 +660,7 @@ export function createApp({ config, pool, limiter, fetchImpl = globalThis.fetch,
     { method: 'POST', path: `${API}/ink`, auth: true, run: (req, res, ctx) => handleInkPost(req, res, ctx) },
     { method: 'GET', path: `${API}/ink`, auth: true, run: (req, res, ctx, url) => handleInkGet(req, res, ctx, url) },
     { method: 'POST', path: `${API}/identity/bind`, auth: false, run: (req, res) => handleBind(req, res) },
+    { method: 'POST', path: `${API}/identity/claim`, auth: false, run: (req, res) => handleClaim(req, res) },
     { method: 'POST', path: `${API}/identity/code`, auth: false, run: (req, res) => handleIdentityCode(req, res) },
     { method: 'POST', path: `${API}/identity/login`, auth: false, run: (req, res) => handleIdentityLogin(req, res) },
     { method: 'POST', path: `${API}/identity/signup`, auth: false, run: (req, res) => handleIdentitySignup(req, res) },
@@ -643,7 +684,13 @@ export function createApp({ config, pool, limiter, fetchImpl = globalThis.fetch,
       const name = String(err?.constraint ?? '');
       return /subject_uq/i.test(name) ? send(res, 409, { error: 'identity_already_bound' }) : send(res, 409, { error: 'duplicate' });
     }
-    if (code === '23503') return send(res, 401, { error: 'bad_credential' }); // FK：这个 uid 其实不存在
+    if (code === '23503') {
+      // V7 之后 save/ink/device/snapshot 上不该再有指向 link(local_uid) 的外键；
+      // 还撞上它只能说明库没跑 V7 —— 这是运维问题，不能冒充"凭证不对"（客户端会因此放弃重试）。
+      return /user_id_fkey/i.test(String(err?.constraint ?? ''))
+        ? send(res, 503, { error: 'db_migration_missing' })
+        : send(res, 401, { error: 'bad_credential' }); // 其余 FK（sync_key/identity_link）＝uid 其实不存在
+    }
     if (code === '22P02') return send(res, 400, { error: 'bad_uid' }); // 非法 uuid 文本
     // 表不存在＝迁移没跑完：这是运维问题，不是请求的问题，给一个能照着查的错
     if (code === '42P01') return send(res, 503, { error: 'db_migration_missing' });

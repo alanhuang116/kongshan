@@ -77,18 +77,36 @@ export async function schemaStatus(pool) {
             -- 让它在滚动发布中间态里按小的一头走，不至于推上去撞 413
             (SELECT (regexp_match(pg_get_constraintdef(c.oid), '(\\d+)'))[1]
                FROM pg_constraint c
-              WHERE c.conname = 'anlewo_save_payload_size_chk') AS payload_limit_bytes`,
+              WHERE c.conname = 'anlewo_save_payload_size_chk') AS payload_limit_bytes,
+            -- V7：归属键可以是身份 id，save/ink/device/snapshot 上不许再有指向 link(local_uid) 的外键
+            NOT EXISTS (
+              SELECT 1 FROM pg_constraint
+               WHERE conname IN ('anlewo_save_user_id_fkey', 'anlewo_save_snapshot_user_id_fkey',
+                                 'anlewo_ink_user_id_fkey', 'anlewo_device_user_id_fkey')
+            ) AS owner_v7,
+            -- V6：一个身份可以挂多台设备（唯一索引已换成普通索引）
+            (to_regclass('public.anlewo_identity_link_subject_idx') IS NOT NULL
+             AND to_regclass('public.anlewo_identity_link_subject_uq') IS NULL) AS multi_device_v6`,
   );
   const row = r.rows[0] ?? {};
   const present = new Set((row.present ?? []).map((x) => String(x).split('.').pop()));
   const missing = SCHEMA_TABLES.filter((t) => !present.has(t));
   const payloadLimit = row.payload_limit === true;
+  const ownerV7 = row.owner_v7 === true;
+  const multiDeviceV6 = row.multi_device_v6 === true;
   const dbBytes = Number(row.payload_limit_bytes);
   // 库里的数字与服务端自己的常量取小：两边任何一个没跟上，都以小的为准
   const payloadLimitBytes = payloadLimit && Number.isFinite(dbBytes) && dbBytes > 0
     ? Math.min(dbBytes, MAX_PAYLOAD_BYTES)
     : MAX_PAYLOAD_BYTES;
-  return { ok: missing.length === 0 && payloadLimit, missing, payloadLimit, payloadLimitBytes };
+  return {
+    ok: missing.length === 0 && payloadLimit && ownerV7 && multiDeviceV6,
+    missing,
+    payloadLimit,
+    payloadLimitBytes,
+    ownerV7,
+    multiDeviceV6,
+  };
 }
 
 /**
@@ -140,6 +158,18 @@ async function pruneSnapshots(client, uid, reason) {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** uuid 参数统一小写；不是 uuid 就 null（pg 对非 uuid 参数会抛 22P02，这里先挡一道） */
 const asUuid = (v) => (typeof v === 'string' && UUID_RE.test(v) ? v.toLowerCase() : null);
+
+/**
+ * 归属键（V7 起）：已绑定身份就是身份库 `users.user_id`，匿名期才是这台设备自己的 local_uid。
+ * 存档、笔迹、设备台账都按它落库——"一个真实用户一份档"。
+ * 同步凭证 anlewo_sync_key 仍按 local_uid：凭证属于这台设备，不属于这个人。
+ */
+export function ownerOf(link) {
+  if (!link) return null;
+  const identity = asUuid(link.identity_uid);
+  if (link.status === 'bound' && identity) return identity;
+  return asUuid(link.local_uid);
+}
 
 /** 一行身份关联（没这行就是 null） */
 export async function findLink(pool, uid) {
@@ -199,14 +229,15 @@ export async function registerLink(pool, { uid, subject, keyHash, device }) {
       const existing = key.rows[0]?.key_hash ?? null;
       if (existing) return { created: false, rebuilt: false, link: cur.rows[0], keyHash: existing };
 
-      // 凭证行丢了：只在这条身份够老、且还没有存档时才重建（受控自救，不是"随便谁都能插钥匙"）
+      // 凭证行丢了：只在这条身份够老、且还没有存档时才重建（受控自救，不是"随便谁都能插钥匙"）。
+      // 查档要同时看 local_uid 与 identity_uid：绑定之后档已经搬到身份名下，只看 local_uid 等于没看。
       const ins = await client.query(
         `INSERT INTO anlewo_sync_key (local_uid, key_hash)
          SELECT l.local_uid, $2
            FROM anlewo_identity_link l
           WHERE l.local_uid = $1
             AND l.created_at < now() - interval '10 minutes'
-            AND NOT EXISTS (SELECT 1 FROM anlewo_save s WHERE s.user_id = l.local_uid)
+            AND NOT EXISTS (SELECT 1 FROM anlewo_save s WHERE s.user_id IN (l.local_uid, l.identity_uid))
          ON CONFLICT (local_uid) DO NOTHING
          RETURNING local_uid`,
         [u, keyHash],
@@ -222,7 +253,7 @@ export async function registerLink(pool, { uid, subject, keyHash, device }) {
       [u, subject],
     );
     await client.query('INSERT INTO anlewo_sync_key (local_uid, key_hash) VALUES ($1, $2)', [u, keyHash]);
-    if (device) await touchDeviceClient(client, { deviceId: device.deviceId, uid: u, kind: device.kind, label: device.label });
+    if (device) await touchDeviceClient(client, { deviceId: device.deviceId, owner: u, kind: device.kind, label: device.label });
     return { created: true, rebuilt: false, link: ins.rows[0], keyHash };
   };
 
@@ -239,7 +270,7 @@ export async function registerLink(pool, { uid, subject, keyHash, device }) {
 }
 
 /** 设备台账：同一 device_id 只更新 last_seen（且不许改到别人的行上） */
-async function touchDeviceClient(client, { deviceId, uid, kind, label }) {
+async function touchDeviceClient(client, { deviceId, owner, kind, label }) {
   const d = asUuid(deviceId);
   if (!d) return;
   await client.query(
@@ -250,48 +281,25 @@ async function touchDeviceClient(client, { deviceId, uid, kind, label }) {
             kind = CASE WHEN anlewo_device.user_id = EXCLUDED.user_id THEN EXCLUDED.kind ELSE anlewo_device.kind END,
             label = CASE WHEN anlewo_device.user_id = EXCLUDED.user_id THEN EXCLUDED.label ELSE anlewo_device.label END
       WHERE anlewo_device.user_id = EXCLUDED.user_id`,
-    [d, uid, kind, label],
+    [d, owner, kind, label],
   );
 }
 
 /** 对外暴露的设备登记（单独用时自己开会话） */
-export async function touchDevice(pool, { deviceId, uid, kind, label }) {
-  const u = asUuid(uid);
-  if (!u) return;
-  await touchDeviceClient(pool, { deviceId, uid: u, kind, label });
-}
-
-/** 读存档：没记录返回 null（端点回 204） */
-export async function readSave(pool, uid) {
-  const u = asUuid(uid);
-  if (!u) return null;
-  const r = await pool.query('SELECT revision, payload, updated_at FROM anlewo_save WHERE user_id = $1', [u]);
-  const row = r.rows[0];
-  if (!row) return null;
-  return { revision: Number(row.revision), payload: row.payload, updatedAt: row.updated_at.toISOString() };
+export async function touchDevice(pool, { deviceId, owner, kind, label }) {
+  const o = asUuid(owner);
+  if (!o) return;
+  await touchDeviceClient(pool, { deviceId, owner: o, kind, label });
 }
 
 /**
- * 归集：同一个统一身份名下 updated_at 最新的一份存档（N:1 多设备，见 V6）。
- *
- * 只认 status='bound' 的行：匿名行不属于任何人，merged/retired 是被并掉或注销的旧设备。
- * 口径用 updated_at 而不是 revision —— 不同设备各自从 1 往下数，revision 跨设备不可比，
- * 而 updated_at 是同一个库的 now()，谁最后写过一眼就能看出来。
- *
- * @returns {Promise<{revision:number, payload:unknown, updatedAt:string}|null>}
+ * 读存档：没记录返回 null（端点回 204）。
+ * `owner` 是归属键（见 ownerOf），不是设备 uid。
  */
-export async function latestSaveByIdentity(pool, identityUid) {
-  const iu = asUuid(identityUid);
-  if (!iu) return null;
-  const r = await pool.query(
-    `SELECT s.revision, s.payload, s.updated_at
-       FROM anlewo_save s
-       JOIN anlewo_identity_link l ON l.local_uid = s.user_id
-      WHERE l.identity_uid = $1 AND l.status = 'bound'
-      ORDER BY s.updated_at DESC
-      LIMIT 1`,
-    [iu],
-  );
+export async function readSave(pool, owner) {
+  const u = asUuid(owner);
+  if (!u) return null;
+  const r = await pool.query('SELECT revision, payload, updated_at FROM anlewo_save WHERE user_id = $1', [u]);
   const row = r.rows[0];
   if (!row) return null;
   return { revision: Number(row.revision), payload: row.payload, updatedAt: row.updated_at.toISOString() };
@@ -301,8 +309,8 @@ export async function latestSaveByIdentity(pool, identityUid) {
  * 首次写入（baseRevision=0）：revision 由服务端给 1。
  * 已经存在则一行也不动，返回 null 让上层走 CAS 更新（C3：绝不用 0 覆盖别人的版本）。
  */
-export async function insertSaveInitial(pool, { uid, payloadJson, clientId }) {
-  const u = asUuid(uid);
+export async function insertSaveInitial(pool, { owner, payloadJson, clientId }) {
+  const u = asUuid(owner);
   const c = asUuid(clientId);
   const r = await pool.query(
     `INSERT INTO anlewo_save (user_id, revision, payload, client_id)
@@ -315,8 +323,8 @@ export async function insertSaveInitial(pool, { uid, payloadJson, clientId }) {
 }
 
 /** 比对并替换：0 行＝版本不匹配＝冲突（C3） */
-export async function updateSaveCas(pool, { uid, payloadJson, baseRevision, clientId }) {
-  const u = asUuid(uid);
+export async function updateSaveCas(pool, { owner, payloadJson, baseRevision, clientId }) {
+  const u = asUuid(owner);
   const c = asUuid(clientId);
   const r = await pool.query(
     `UPDATE anlewo_save
@@ -339,8 +347,8 @@ export async function updateSaveCas(pool, { uid, payloadJson, baseRevision, clie
  * 版本不匹配时**不留快照**（P2-1）：先 `SELECT … FOR UPDATE` 锁住那一行核对 revision，
  * 对不上就直接返回——否则会存下一份"其实没被覆盖"的版本。
  */
-export async function replaceSave(pool, { uid, payloadJson, baseRevision, clientId }) {
-  const u = asUuid(uid);
+export async function replaceSave(pool, { owner, payloadJson, baseRevision, clientId }) {
+  const u = asUuid(owner);
   const c = asUuid(clientId);
   return withTransaction(pool, async (client) => {
     const cur = await client.query('SELECT revision FROM anlewo_save WHERE user_id = $1 FOR UPDATE', [u]);
@@ -366,10 +374,10 @@ export async function replaceSave(pool, { uid, payloadJson, baseRevision, client
 }
 
 /**
- * 笔迹：同一 (user_id, piece_hash) 就覆盖，别的留着
+ * 笔迹：同一 (owner, piece_hash) 就覆盖，别的留着
  */
-export async function upsertInk(pool, { uid, pieceHash, pieceKey, charsJson, charTotal }) {
-  const u = asUuid(uid);
+export async function upsertInk(pool, { owner, pieceHash, pieceKey, charsJson, charTotal }) {
+  const u = asUuid(owner);
   const r = await pool.query(
     `INSERT INTO anlewo_ink (user_id, piece_hash, piece_key, chars, char_total, updated_at)
      VALUES ($1, $2, $3, $4::jsonb, $5::int, now())
@@ -385,8 +393,8 @@ export async function upsertInk(pool, { uid, pieceHash, pieceKey, charsJson, cha
 }
 
 /** 最近若干篇（不取 chars：那是大包，列表不需要） */
-export async function listInk(pool, uid, limit) {
-  const u = asUuid(uid);
+export async function listInk(pool, owner, limit) {
+  const u = asUuid(owner);
   const r = await pool.query(
     `SELECT piece_hash, piece_key, char_total, updated_at
        FROM anlewo_ink
@@ -404,37 +412,117 @@ export async function listInk(pool, uid, limit) {
 }
 
 /**
- * 绑定统一身份：先留 pre_bind 快照（有存档才留），再改 link 那一行。
- * 业务表一个字段都不动（§5.3）。
+ * 认领：把这条设备名下的档 / 笔迹 / 设备台账搬到身份名下（只在 bindLink 的事务里调用）。
  *
- * N:1（V6 起）：同一个 identity_uid 可以挂多个 local_uid，一台设备一行。
- * 所以这里不再有"这个身份已经绑过别的 uid"的冲突分支；重复绑同一行是幂等的。
- *
- * @returns {Promise<{ok:boolean, reason?:string}>}
+ * 档的规则是**最后写的听谁的**（与正常存档一个口径，按 updated_at 比）：
+ *   · 账户名下没有档 → 直接换主键，revision 不变；
+ *   · 设备这份更新 → 账户那份落 pre_claim 快照，设备这份续在账户的版本线上（revision+1）；
+ *   · 账户那份更新（或一样新）→ 设备这份整版落 pre_claim 快照后删行。
+ * 两边都不会凭空消失：落败的那一版一定能在 anlewo_save_snapshot 里按 reason='pre_claim' 找到。
+ */
+async function claimOwnerClient(client, { localUid, identityUid }) {
+  const src = await client.query(
+    'SELECT revision, payload, client_id, updated_at FROM anlewo_save WHERE user_id = $1 FOR UPDATE',
+    [localUid],
+  );
+  if (src.rows.length > 0) {
+    const dst = await client.query(
+      'SELECT revision, updated_at FROM anlewo_save WHERE user_id = $1 FOR UPDATE',
+      [identityUid],
+    );
+    if (dst.rows.length === 0) {
+      // 账户名下还没有档：直接换主键，revision 不变（客户端锚还能对上）
+      await client.query('UPDATE anlewo_save SET user_id = $2 WHERE user_id = $1', [localUid, identityUid]);
+    } else if (src.rows[0].updated_at.getTime() > dst.rows[0].updated_at.getTime()) {
+      // 设备这份更新（"最后写的听谁的"）：账户那份先落底，再用设备那份续在账户的版本线上
+      await client.query(
+        `INSERT INTO anlewo_save_snapshot (user_id, revision, payload, reason)
+         SELECT user_id, revision, payload, 'pre_claim'
+           FROM anlewo_save
+          WHERE user_id = $1
+         ON CONFLICT (user_id, revision, reason) DO NOTHING`,
+        [identityUid],
+      );
+      await pruneSnapshots(client, identityUid, 'pre_claim');
+      await client.query(
+        `UPDATE anlewo_save
+            SET payload = $2::jsonb, revision = revision + 1, updated_at = now(), client_id = $3
+          WHERE user_id = $1`,
+        [identityUid, JSON.stringify(src.rows[0].payload), src.rows[0].client_id],
+      );
+      await client.query('DELETE FROM anlewo_save WHERE user_id = $1', [localUid]);
+    } else {
+      // 账户那份更新（或一样新）：设备这份整版落底后删行，账户行不动
+      await client.query(
+        `INSERT INTO anlewo_save_snapshot (user_id, revision, payload, reason)
+         SELECT user_id, revision, payload, 'pre_claim'
+           FROM anlewo_save
+          WHERE user_id = $1
+         ON CONFLICT (user_id, revision, reason) DO NOTHING`,
+        [localUid],
+      );
+      await client.query('DELETE FROM anlewo_save WHERE user_id = $1', [localUid]);
+    }
+  }
+
+  // 笔迹：逐篇搬，同一篇按 updated_at 取新（"最后写的听谁的"，与存档同一个口径）
+  await client.query(
+    `INSERT INTO anlewo_ink (user_id, piece_hash, piece_key, chars, char_total, updated_at)
+     SELECT $2, piece_hash, piece_key, chars, char_total, updated_at
+       FROM anlewo_ink
+      WHERE user_id = $1
+     ON CONFLICT (user_id, piece_hash) DO UPDATE
+        SET chars = EXCLUDED.chars, char_total = EXCLUDED.char_total,
+            piece_key = EXCLUDED.piece_key, updated_at = EXCLUDED.updated_at
+      WHERE anlewo_ink.updated_at < EXCLUDED.updated_at`,
+    [localUid, identityUid],
+  );
+  await client.query('DELETE FROM anlewo_ink WHERE user_id = $1', [localUid]);
+
+  // 设备台账：这台机器从此记在身份名下
+  await client.query('UPDATE anlewo_device SET user_id = $2 WHERE user_id = $1', [localUid, identityUid]);
+}
+
+/**
+ * 绑定统一身份：先留 pre_bind 快照（有存档才留），再改 link 那一行，最后认领。
+ * 三步同一个事务：任一步失败整笔不写，人照样登进来了，档一个字节不动（C11）。
+ * @returns {Promise<{ok:boolean, reason?:string}>} 唯一冲突（23505）由上层映射成 409
  */
 export async function bindLink(pool, { uid, identityUid, issuer, subject }) {
   const u = asUuid(uid);
   const iu = asUuid(identityUid);
   if (!u || !iu) return { ok: false, reason: 'bad_uuid' };
   return withTransaction(pool, async (client) => {
-    const cur = await client.query('SELECT local_uid FROM anlewo_identity_link WHERE local_uid = $1 FOR UPDATE', [u]);
-    if (cur.rows.length === 0) return { ok: false, reason: 'not_found' };
-    await client.query(
-      `INSERT INTO anlewo_save_snapshot (user_id, revision, payload, reason)
-       SELECT user_id, revision, payload, 'pre_bind'
-         FROM anlewo_save
-        WHERE user_id = $1
-       ON CONFLICT (user_id, revision, reason) DO NOTHING`,
+    const cur = await client.query(
+      'SELECT local_uid, identity_uid, status FROM anlewo_identity_link WHERE local_uid = $1 FOR UPDATE',
       [u],
     );
-    await pruneSnapshots(client, u, 'pre_bind');
-    const upd = await client.query(
-      `UPDATE anlewo_identity_link
-          SET identity_uid = $2, provider = 'oidc', issuer = $3, subject = $4, status = 'bound', bound_at = now()
-        WHERE local_uid = $1
-        RETURNING local_uid`,
-      [u, iu, issuer, subject],
-    );
-    return { ok: upd.rows.length === 1 };
+    if (cur.rows.length === 0) return { ok: false, reason: 'not_found' };
+
+    // 同身份的多台设备串行认领：行锁各锁各的 link 行，挡不住"两台同时判定账户名下无档"
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1)::bigint)', ['anlewo:claim:' + iu]);
+
+    // 已经是这个身份（每次开页面登录都会走到）：不重复留底，只把认领补齐（幂等）
+    const already = cur.rows[0].identity_uid === iu && cur.rows[0].status === 'bound';
+    if (!already) {
+      await client.query(
+        `INSERT INTO anlewo_save_snapshot (user_id, revision, payload, reason)
+         SELECT user_id, revision, payload, 'pre_bind'
+           FROM anlewo_save
+          WHERE user_id = $1
+         ON CONFLICT (user_id, revision, reason) DO NOTHING`,
+        [u],
+      );
+      await pruneSnapshots(client, u, 'pre_bind');
+      await client.query(
+        `UPDATE anlewo_identity_link
+            SET identity_uid = $2, provider = 'oidc', issuer = $3, subject = $4, status = 'bound', bound_at = now()
+          WHERE local_uid = $1`,
+        [u, iu, issuer, subject],
+      );
+    }
+
+    await claimOwnerClient(client, { localUid: u, identityUid: iu });
+    return { ok: true };
   });
 }

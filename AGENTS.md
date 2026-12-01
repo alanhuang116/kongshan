@@ -121,19 +121,21 @@ npm run preview    # 看打包后的样子
 
 ### 3.2 建库（在法国服务器上自建，幂等）
 
-需要从我仓库拿 `db/V1__anlewo_core.sql`、`db/V2__anlewo_sync_key.sql`、`db/V3__anlewo_payload_limit.sql`、`db/V4__anlewo_save_comment_21fields.sql`、`db/V5__anlewo_payload_limit_4mb.sql`。
+需要从我仓库拿 `db/V1__anlewo_core.sql` 到 `db/V7__anlewo_save_owner_identity.sql`（V1–V7 全部，缺一个都会让写档走错键）。
 
 ```bash
 # 以 postgres 超级用户或有 CREATEDB 权限的角色执行；口令用占位符，真实值从密钥管理器取
 sudo -u postgres psql -c "CREATE ROLE anlewo LOGIN PASSWORD '<PLACEHOLDER>';"
 sudo -u postgres createdb -O anlewo yiwen_anlewo
 
-# 五个脚本按序执行，都可重复跑
+# 七个脚本按序执行，都可重复跑（或直接 cd server/sync && npm run migrate）
 psql "postgresql://anlewo:<PLACEHOLDER>@127.0.0.1:5432/yiwen_anlewo" -v ON_ERROR_STOP=1 -f db/V1__anlewo_core.sql
 psql "postgresql://anlewo:<PLACEHOLDER>@127.0.0.1:5432/yiwen_anlewo" -v ON_ERROR_STOP=1 -f db/V2__anlewo_sync_key.sql
 psql "postgresql://anlewo:<PLACEHOLDER>@127.0.0.1:5432/yiwen_anlewo" -v ON_ERROR_STOP=1 -f db/V3__anlewo_payload_limit.sql
 psql "postgresql://anlewo:<PLACEHOLDER>@127.0.0.1:5432/yiwen_anlewo" -v ON_ERROR_STOP=1 -f db/V4__anlewo_save_comment_21fields.sql
 psql "postgresql://anlewo:<PLACEHOLDER>@127.0.0.1:5432/yiwen_anlewo" -v ON_ERROR_STOP=1 -f db/V5__anlewo_payload_limit_4mb.sql
+psql "postgresql://anlewo:<PLACEHOLDER>@127.0.0.1:5432/yiwen_anlewo" -v ON_ERROR_STOP=1 -f db/V6__anlewo_identity_multi_device.sql
+psql "postgresql://anlewo:<PLACEHOLDER>@127.0.0.1:5432/yiwen_anlewo" -v ON_ERROR_STOP=1 -f db/V7__anlewo_save_owner_identity.sql
 ```
 
 `V1` 会 `CREATE EXTENSION IF NOT EXISTS pgcrypto`；如果报权限错，让 DBA 在库上先装扩展或给建扩展权限，`CREATE DATABASE` 不能放进事务块，也不在脚本里。

@@ -82,6 +82,8 @@ async function main() {
     const schema = await schemaStatus(pool);
     console.log(`[migrate] 六张表：${schema.missing.length === 0 ? '齐' : '缺 ' + schema.missing.join(', ')}`);
     console.log(`[migrate] payload 上限约束：${schema.payloadLimit ? '在' : '缺！'}`);
+    console.log(`[migrate] V7 归属键（存档挂身份 user_id）：${schema.ownerV7 ? '已应用' : '缺！'}`);
+    console.log(`[migrate] V6 多设备（身份可挂多台）：${schema.multiDeviceV6 ? '已应用' : '缺！'}`);
     if (!schema.ok) failedFiles += 1;
   } catch (err) {
     console.error('[migrate] 失败：' + (err?.message ?? 'unknown'));
