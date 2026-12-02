@@ -115,7 +115,10 @@ export class SyncClient {
       headers,
       body: payload,
       cache: 'no-store',
-      // 只有统一身份那几条要带 cookie（SSO 票据是 httpOnly 的）；存档/笔迹照旧不带
+      // 只有统一身份那几条要带 cookie（SSO 票据是 httpOnly 的）；存档/笔迹照旧不带。
+      // identity 那几条传的是 'include' 而不是 'same-origin'：TapTap / 微信等第三方容器里，
+      // 页面源（h5.tapimg.com）与身份服务（anlewo.iwenxuai.com）不同站，'same-origin'
+      // 等于彻底不带 cookie，父域 SSO 票据永远读不到，于是每次开页面都弹登录。
       credentials: init.credentials ?? 'omit',
       signal: timeoutSignal(this.timeoutMs),
     });
@@ -175,6 +178,27 @@ export class SyncClient {
       return { ok: true, user: { id: u.id, name: String(u.name ?? ''), email: String(u.email ?? '') } };
     }
     const code = (out.body as { error?: string } | null)?.error ?? `http_${out.status}`;
+    return { ok: false, status: out.status, code };
+  }
+
+  /**
+   * GET /identity/save：这个身份名下已有的档（换设备、清过站点数据之后靠它找回）。
+   * 204 = 这个身份还没存过；401 = 票不在/过期，调用方当"没有"处理。
+   * 与 pullSave 同形，调用方不用分两套。
+   */
+  async identitySave(): Promise<PullResult> {
+    const out = await this.safe('/identity/save', { method: 'GET', credentials: 'include' }, '读身份存档');
+    if ('ok' in out) return out;
+    if (out.status === 204) return { ok: true, data: null };
+    const body = out.body as Partial<RemoteSave> | null;
+    if (out.status === 200 && body && typeof body.revision === 'number') {
+      return {
+        ok: true,
+        data: { revision: body.revision, payload: body.payload ?? null, updatedAt: String(body.updatedAt ?? '') },
+      };
+    }
+    const code = (out.body as { error?: string } | null)?.error ?? `http_${out.status}`;
+    console.debug('[anlewo-sync] 读身份存档没成', out.status, code);
     return { ok: false, status: out.status, code };
   }
 
@@ -252,7 +276,7 @@ export class SyncClient {
    * 这里由客户端在 `/link` 之后补一次；失败只当"这一回没认领上"，下次开页面再来。
    */
   async claimIdentity(): Promise<RegisterResult> {
-    const out = await this.safe('/identity/claim', { method: 'POST', body: {}, credentials: 'same-origin' }, '认领存档');
+    const out = await this.safe('/identity/claim', { method: 'POST', body: {}, credentials: 'include' }, '认领存档');
     if ('ok' in out) return out;
     const body = out.body as Partial<LinkResult> | null;
     if (out.status === 200 && body && typeof body.uid === 'string') {

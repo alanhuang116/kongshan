@@ -32,6 +32,8 @@ describe('SSO cookie', () => {
     const shared = ssoCookie({ ...base, ssoCookieDomain: '.iwenxuai.com', ssoCookieSecure: true }, 'ticket', 60);
     expect(shared).toContain('Domain=.iwenxuai.com');
     expect(shared).toContain('Secure');
+    // 配了父域就是要给别的站点读（TapTap H5 等），跨站请求只认 SameSite=None
+    expect(shared).toContain('SameSite=None');
   });
 
   it('清除用 Max-Age=0 且保留同一个 Domain', () => {

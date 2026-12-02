@@ -16,7 +16,7 @@
  * 笔迹这边不动 Copy.tsx（那是异地协作的物理边界）：每 8 秒读一次 anlewo:write:v1，变了才推。
  */
 import { saved, type Saved } from '../store';
-import { SyncClient } from './client';
+import { SyncClient, type IdentityUser } from './client';
 import { ensureId } from './id';
 import { decideReconcile, hashText, type Anchor } from './reconcile';
 import { openLogin } from './login';
@@ -198,22 +198,50 @@ async function boot(): Promise<void> {
 
   const client = new SyncClient({ base: apiBase || '/api/anlewo', uid: id.uid, credential: id.key });
 
-  // 统一身份：六爻 / 知己登录过的话，父域 SSO cookie 还在，这里直接认人（免登录）；
-  // 没有就打开邮箱登录/留名。
-  // 判据只认 /identity/session 本身，不再先问 /health：/health 也是一次跨域请求，
-  // 被宿主（TapTap 容器、沙箱 iframe）拦掉时会把整段登录一起跳过，界面上一点动静都没有。
-  // 身份服务没开（identity_disabled）时不弹窗；请求压根没通（error）/超时/来源被拒时不弹，
-  // 但在角上留一行原因，免得再出现「什么都没发生」。
-  const known = await client.identitySession();
-  let user = known.ok ? known.user : null;
-  if (!known.ok) {
-    if (known.code === 'not_logged_in') {
+  /**
+   * 先认这台设备：`/link` 只认 uid + sync_key（都在本机 localStorage），**不依赖任何 cookie**。
+   *
+   * 为什么把它提到"看登录态"之前：TapTap / 微信这类第三方容器里，页面源（h5.tapimg.com）
+   * 与身份服务（anlewo.iwenxuai.com）不同站，父域 SSO cookie 会被当第三方 cookie 拦掉。
+   * 先问 `/identity/session` 就永远 401，于是每次开页面都弹一次登录——这就是"每次都要重新登录"。
+   * 而"这台设备绑过哪个账号"是服务端记在 `anlewo_sync_key` 上的（`/link` 回 boundIdentity），
+   * 只要本机这把 sync_key 还在，就等于已经登录；cookie 有没有都无所谓。
+   */
+  const reg = await registerWithRetry(client);
+  if (!reg.ok) {
+    console.debug('[anlewo-sync] 注册没成（不影响本地），先不同步', reg.status, reg.code);
+    // 网络压根没通时留一行原因：弹登录也登不上，不如让人知道云存档没连上
+    if (reg.status === 0) syncNotice('云存档未连接（网络不通）');
+    return;
+  }
+
+  /** 这台设备已经绑到哪个身份上（null＝还没绑过任何账号） */
+  let bound: string | null = reg.data.boundIdentity ?? null;
+  let user: IdentityUser | null = null;
+
+  if (bound) {
+    // 已绑定账号：直接认人，不弹登录。名字/邮箱拿不到就算了（界面不显示，只有调试面板用到）。
+    console.debug('[anlewo-sync] 这台设备已绑账号，免登录', bound);
+  } else {
+    // 没绑过才去看 cookie：能认出来就顺手绑上（六爻/知己登录过的宿主）；
+    // 认不出来才是真的没登录，这时候才弹邮箱登录/留名。
+    //
+    // 判据只认 /identity/session 本身，不再先问 /health：/health 也是一次跨域请求，
+    // 被宿主（TapTap 容器、沙箱 iframe）拦掉时会把整段登录一起跳过，界面上一点动静都没有。
+    // 身份服务没开（identity_disabled）时不弹窗；请求压根没通（error）/超时/来源被拒时不弹，
+    // 但在角上留一行原因，免得再出现「什么都没发生」。
+    const known = await client.identitySession();
+    if (known.ok) {
+      user = known.user;
+    } else if (known.code === 'not_logged_in') {
       const done = await openLogin(client);
       if (!done) {
         console.debug('[anlewo-sync] 没登录：这次不同步（本地照旧）');
         return;
       }
       user = done.user;
+      // 登录请求带着 uid + sync_key，服务端的 bindThisDevice 已把这台设备绑好
+      if (done.bound) bound = done.user.id;
     } else if (known.code !== 'identity_disabled') {
       console.warn(`[anlewo-sync] 登录态读不到：${known.code}（${apiBase || '/api/anlewo'}）`);
       syncNotice(`云存档未连接（${known.code === 'network_down' ? '网络不通' : known.code}）`);
@@ -221,11 +249,9 @@ async function boot(): Promise<void> {
   }
   if (user) setSyncState({ user });
 
-  const reg = await registerWithRetry(client);
-  if (!reg.ok) {
-    console.debug('[anlewo-sync] 注册没成（不影响本地），先不同步', reg.status, reg.code);
-    return;
-  }
+  // 换设备 / 清过站点数据之后的"身份档接管"依赖 /identity/save，而那条要 cookie；
+  // TapTap 这类第三方容器里 cookie 拿不到，接管本来就做不成。这里不引入它——
+  // 免得为一个在 TapTap 里必然失败的功能多开一条分支。
 
   /**
    * 这台机器现在挂在谁名下：已绑定身份就是身份 id，匿名期是 null。
@@ -233,7 +259,6 @@ async function boot(): Promise<void> {
    * 免登录（六爻/知己登录过）则压根不经过登录弹窗。所以 `/link` 之后必须补这一次幂等认领，
    * 否则档会永远停在匿名键上、"跟着账号走"不成立。失败只记一行，下次开页面自然重试。
    */
-  let bound: string | null = reg.data.boundIdentity ?? null;
   if (user && bound === null) {
     const claimed = await client.claimIdentity();
     if (claimed.ok) {

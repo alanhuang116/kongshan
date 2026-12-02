@@ -36,9 +36,17 @@ export function readCookie(header, name) {
 /**
  * 拼 Set-Cookie。域名留空＝host-only（本地 / IP 访问时就是这样）；
  * 生产给 `.iwenxuai.com` 这枚 cookie 才能在六爻、知己、安乐窝之间共享。
+ *
+ * SameSite 的取舍：
+ *   · 父域 cookie（配了 SSO_COOKIE_DOMAIN）本来就是给**别的站点**（六爻/知己/TapTap H5）读的，
+ *     那种请求属于跨站，`Lax` 一律不发送 —— 于是 TapTap 里永远读不到登录态、每次都要重新登录。
+ *     所以跨站场景要用 `None`，而 `None` 必须同时带 `Secure`，否则浏览器直接丢弃这枚 cookie。
+ *   · 两者不齐（没配父域，或没开 Secure 的本地/内网）就退回 `Lax`：宁可跨站读不到，
+ *     也不能让 cookie 根本写不进去。
  */
 export function ssoCookie(config, value, maxAgeSeconds) {
-  const parts = [`${SSO_COOKIE}=${value}`, 'Path=/', 'HttpOnly', 'SameSite=Lax'];
+  const crossSite = !!config.ssoCookieDomain && !!config.ssoCookieSecure;
+  const parts = [`${SSO_COOKIE}=${value}`, 'Path=/', 'HttpOnly', crossSite ? 'SameSite=None' : 'SameSite=Lax'];
   if (config.ssoCookieDomain) parts.push(`Domain=${config.ssoCookieDomain}`);
   if (config.ssoCookieSecure) parts.push('Secure');
   parts.push(`Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}`);
