@@ -14,9 +14,7 @@ interface ImportMetaEnv {
 
 /** 微信小程序 web-view 注入的 JSSDK 通道，只声明「归」用到的几个接口 */
 interface WxMiniProgram {
-  navigateBack(opts?: { delta?: number; fail?: (e: unknown) => void }): void;
   postMessage(opts: { data: unknown }): void;
-  getEnv?(cb: (res: { miniprogram: boolean }) => void): void;
 }
 
 interface Window {

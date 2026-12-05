@@ -1,6 +1,6 @@
 /**
- * 「归去」通道的契约守卫：环境显隐、协议字段、flush→导航的顺序、存档 21 字段，
- * 退出同域换页回 liuyao H5 来源页（默认 /?v=me），以及 JSSDK 失败/超时可重试、退出绝不静默失败。
+ * 「归去」通道的契约守卫：环境显隐、协议字段、flush→埋点→换页的顺序、存档 21 字段，
+ * 退出恒回 H5 首页 `/`，以及 JSSDK 失败/超时可重试。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -15,7 +15,7 @@ const { calls, store } = vi.hoisted(() => {
   };
   return { calls, store };
 });
-// 退出编排只关心「先落盘再导航」；flushProgress 自身的行为由 store/ks 的现有测试负责
+// 退出编排只关心「先落盘再换页」；flushProgress 自身的行为由 store/ks 的现有测试负责
 vi.mock('../../src/app/ks', () => ({ flushProgress: () => { calls.push('flushProgress'); } }));
 
 import { ensureJSSDK, exitReturnUrl, exitToMiniProgram, getWx, isInMiniProgram } from '../../src/app/miniprogram';
@@ -24,6 +24,7 @@ import { flushSave, patch, ui } from '../../src/app/store';
 const MINI_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) miniProgram MicroMessenger/8.0.40';
 const BROWSER_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36';
 const ORIGIN = 'https://anlewo.test';
+const HOME = ORIGIN + '/';
 const GAME_URL = ORIGIN + '/bmRuLwwjwn/';
 
 const loc = { origin: ORIGIN, href: GAME_URL, replace: vi.fn() };
@@ -52,7 +53,9 @@ const miniWindow = (extra: Record<string, unknown> = {}) => vi.stubGlobal('windo
 beforeEach(() => {
   calls.length = 0;
   store.clear();
+  ui.set((s) => ({ ...s, notes: [] }));
   loc.replace.mockClear();
+  loc.replace.mockImplementation(() => {});
   loc.href = GAME_URL;
   vi.stubGlobal('navigator', { userAgent: BROWSER_UA });
   vi.stubGlobal('window', {});
@@ -88,33 +91,28 @@ describe('小程序环境判断', () => {
   });
 });
 
-describe('exitReturnUrl：同域换页的落点', () => {
-  it('无 referrer 时回「我的」/?v=me', () => {
+describe('exitReturnUrl：恒回 H5 首页根路径', () => {
+  it('没有 referrer 时回 /', () => {
     domStub();
-    expect(exitReturnUrl()).toBe(ORIGIN + '/?v=me');
+    expect(exitReturnUrl()).toBe(HOME);
   });
-  it('同源根路径的 referrer 原样回去（/?v=journal）', () => {
+  it('任意同源 referrer（/?v=me、/?v=journal、游戏路径）都回 /', () => {
     const { doc } = domStub();
-    doc.referrer = ORIGIN + '/?v=journal';
-    expect(exitReturnUrl()).toBe(ORIGIN + '/?v=journal');
+    for (const ref of [ORIGIN + '/?v=me', ORIGIN + '/?v=journal', GAME_URL]) {
+      doc.referrer = ref;
+      expect(exitReturnUrl()).toBe(HOME);
+    }
   });
-  it('referrer 只有根路径（无 v=）时仍回 /?v=me，不回首页', () => {
-    const { doc } = domStub();
-    doc.referrer = ORIGIN + '/';
-    expect(exitReturnUrl()).toBe(ORIGIN + '/?v=me');
-  });
-  it('跨源或非根路径的 referrer 不采用，退回 /?v=me', () => {
+  it('跨源 referrer 也回 /', () => {
     const { doc } = domStub();
     doc.referrer = 'https://evil.test/?v=journal';
-    expect(exitReturnUrl()).toBe(ORIGIN + '/?v=me');
-    doc.referrer = ORIGIN + '/bmRuLwwjwn/';
-    expect(exitReturnUrl()).toBe(ORIGIN + '/?v=me');
+    expect(exitReturnUrl()).toBe(HOME);
   });
 });
 
 describe('通道探测', () => {
   it('优先复用注入的 wx.miniProgram，不建 script', async () => {
-    const bridge = { navigateBack: vi.fn(), postMessage: vi.fn() };
+    const bridge = { postMessage: vi.fn() };
     vi.stubGlobal('navigator', { userAgent: MINI_UA });
     miniWindow({ wx: { miniProgram: bridge } });
     const { doc } = domStub();
@@ -131,22 +129,16 @@ describe('通道探测', () => {
 
 describe('归去编排', () => {
   const bridge = () => {
-    const api = {
-      navigateBack: vi.fn(() => { calls.push('navigateBack'); }),
-      reLaunch: vi.fn(() => { calls.push('reLaunch'); }),
-      postMessage: vi.fn(() => { calls.push('postMessage'); }),
-    };
+    const api = { postMessage: vi.fn(() => { calls.push('postMessage'); }) };
     vi.stubGlobal('navigator', { userAgent: MINI_UA });
     miniWindow({ wx: { miniProgram: api } });
     return api;
   };
-  it('主路径：flushProgress → postMessage → navigateBack；不换页、不 reLaunch', async () => {
-    vi.useFakeTimers();
+  it('主路径：flushProgress → postMessage → location.replace(/)', async () => {
     const api = bridge();
     await exitToMiniProgram();
     expect(calls[0]).toBe('flushProgress');
     expect(calls.indexOf('flushProgress')).toBeLessThan(calls.indexOf('postMessage'));
-    expect(calls.indexOf('postMessage')).toBeLessThan(calls.indexOf('navigateBack'));
     type IntentShape = { action: string; v: number; from: string; origin: string; ts: number; nonce: string };
     const posts = api.postMessage.mock.calls as unknown as Array<[{ data: IntentShape }]>;
     expect(api.postMessage).toHaveBeenCalledTimes(1);
@@ -159,70 +151,37 @@ describe('归去编排', () => {
     expect(intent.nonce).toMatch(/^\d{13}-[0-9a-z]{8,12}$/);
     expect(intent.nonce.length).toBeGreaterThanOrEqual(8);
     expect(intent.nonce.length).toBeLessThanOrEqual(64);
-    expect(api.navigateBack).toHaveBeenCalledTimes(1);
-    expect(api.reLaunch).not.toHaveBeenCalled();
-    expect(loc.replace).not.toHaveBeenCalled();
-    expect(loc.href).toBe(GAME_URL);
+    expect(loc.replace).toHaveBeenCalledTimes(1);
+    expect(loc.replace).toHaveBeenCalledWith(HOME);
   });
-  it('navigateBack fail：location.replace 回 /?v=me', async () => {
-    vi.useFakeTimers();
-    const api = bridge();
-    await exitToMiniProgram();
-    type NavCall = [{ delta?: number; fail?: (e: unknown) => void }];
-    const navs = api.navigateBack.mock.calls as unknown as NavCall[];
-    navs[0][0].fail?.(new Error('no stack'));
-    expect(loc.replace).toHaveBeenCalledTimes(1);
-    expect(String(loc.replace.mock.calls[0][0])).toContain('/?v=me');
-    // 迟到的 600ms 定时器不会再换一次
-    await vi.advanceTimersByTimeAsync(700);
-    expect(loc.replace).toHaveBeenCalledTimes(1);
-  });
-  it('navigateBack 600ms 没离开页面栈：超时换页且只一次', async () => {
-    vi.useFakeTimers();
-    const api = bridge(); // navigateBack 不 success 也不 fail
-    await exitToMiniProgram();
-    expect(api.navigateBack).toHaveBeenCalledTimes(1);
-    expect(loc.replace).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(650);
-    expect(loc.replace).toHaveBeenCalledTimes(1);
-    expect(String(loc.replace.mock.calls[0][0])).toContain('/?v=me');
-    type NavCall = [{ fail?: (e: unknown) => void }];
-    const navs = api.navigateBack.mock.calls as unknown as NavCall[];
-    navs[0][0].fail?.(new Error('late fail'));
-    expect(loc.replace).toHaveBeenCalledTimes(1);
-  });
-  it('登记失败不挡退出', async () => {
-    vi.useFakeTimers();
+  it('登记失败不挡换页', async () => {
     const api = bridge();
     api.postMessage.mockImplementation(() => { throw new Error('no bridge'); });
     await exitToMiniProgram();
-    expect(api.navigateBack).toHaveBeenCalledTimes(1);
+    expect(loc.replace).toHaveBeenCalledWith(HOME);
   });
-  it('JSSDK 拿不到也照样 location.replace，不把「暂时回不去」当主结果', async () => {
+  it('没有 wx 通道：不加载 JSSDK、不等待，仍然换页回 /', async () => {
     vi.stubGlobal('navigator', { userAgent: MINI_UA });
-    miniWindow(); // 没有注入 wx；node 里没有 document → ensureJSSDK 直接 false
-    await exitToMiniProgram();
-    expect(loc.replace).toHaveBeenCalledTimes(1);
-    expect(String(loc.replace.mock.calls[0][0])).toContain('/?v=me');
-    expect(ui.get().notes.some((n) => n.text.includes('暂时回不去'))).toBe(false);
-  });
-  it('referrer 是同源 /?v=journal 时回那一页', async () => {
-    vi.useFakeTimers();
-    const api = bridge();
+    miniWindow(); // 没有注入 wx
     const { doc } = domStub();
-    doc.referrer = ORIGIN + '/?v=journal';
     await exitToMiniProgram();
-    type NavCall = [{ fail?: (e: unknown) => void }];
-    const navs = api.navigateBack.mock.calls as unknown as NavCall[];
-    navs[0][0].fail?.(new Error('no stack'));
-    expect(loc.replace).toHaveBeenCalledWith(ORIGIN + '/?v=journal');
+    expect(doc.createElement).not.toHaveBeenCalled();
+    expect(loc.replace).toHaveBeenCalledWith(HOME);
+    expect(ui.get().notes.some((n) => n.text.includes('暂时回不去'))).toBe(false);
+    expect(calls).toEqual(['flushProgress']);
   });
-  it('非小程序环境：不导航、不弹提示，只 console.error', async () => {
-    const api = { navigateBack: vi.fn(), postMessage: vi.fn() };
+  it('location.replace 抛错：报错 + 用户可见提示', async () => {
+    bridge();
+    loc.replace.mockImplementationOnce(() => { throw new Error('blocked'); });
+    await exitToMiniProgram();
+    expect(vi.mocked(console.error).mock.calls.some((c) => String(c[0]).includes('location.replace 失败'))).toBe(true);
+    expect(ui.get().notes.some((n) => n.text.includes('暂时回不去'))).toBe(true);
+  });
+  it('非小程序环境：只 console.error，不导航、不弹提示、不 postMessage', async () => {
+    const api = { postMessage: vi.fn() };
     vi.stubGlobal('window', { wx: { miniProgram: api } });
     await exitToMiniProgram();
     expect(loc.replace).not.toHaveBeenCalled();
-    expect(api.navigateBack).not.toHaveBeenCalled();
     expect(api.postMessage).not.toHaveBeenCalled();
     expect(ui.get().notes.some((n) => n.text.includes('暂时回不去'))).toBe(false);
     expect(vi.mocked(console.error).mock.calls.some((c) => String(c[0]).includes('非小程序环境'))).toBe(true);
@@ -230,28 +189,21 @@ describe('归去编排', () => {
   });
 });
 
-describe('JSSDK 健壮化', () => {
+describe('JSSDK 健壮化（Hud 预加载用）', () => {
   it('新建 script 加载失败：报错 + 可重试（不静默 return）', async () => {
     vi.stubGlobal('navigator', { userAgent: MINI_UA });
     miniWindow();
     const { script, doc } = domStub();
-    // 每次 appendChild 立刻按失败回调：让「加载失败」与「点归去时的重试」都能当场结束，不留悬着的定时器
+    // 每次 appendChild 立刻按失败回调：让失败当场结束，不留悬着的定时器
     doc.head.appendChild.mockImplementation((s: typeof script) => { s.onerror?.(); });
     const first = ensureJSSDK();
     expect(await first).toBe(false);
     expect(doc.createElement).toHaveBeenCalledTimes(1);
     expect(script.remove).toHaveBeenCalled();
 
-    // 点「归去」时会重试一次加载 → loading 没被缓存成失败
-    await exitToMiniProgram();
-    expect(doc.createElement).toHaveBeenCalledTimes(2);
-    // 换页仍然发生（JSSDK 失败不挡同域换页）
-    expect(loc.replace).toHaveBeenCalledTimes(1);
-    expect(String(loc.replace.mock.calls[0][0])).toContain('/?v=me');
-
-    // 再点一次还能重试
+    // 失败不缓存：再要一次会重新建 script
     const second = ensureJSSDK();
-    expect(doc.createElement).toHaveBeenCalledTimes(3);
+    expect(doc.createElement).toHaveBeenCalledTimes(2);
     expect(await second).toBe(false);
   });
 
@@ -277,7 +229,7 @@ describe('JSSDK 健壮化', () => {
     const { script } = domStub();
     const p = ensureJSSDK();
     script.onload?.();
-    miniWindow({ wx: { miniProgram: { navigateBack: vi.fn(), postMessage: vi.fn() } } });
+    miniWindow({ wx: { miniProgram: { postMessage: vi.fn() } } });
     await vi.advanceTimersByTimeAsync(150);
     expect(await p).toBe(true);
   });

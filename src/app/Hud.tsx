@@ -292,7 +292,7 @@ function Menu({ onExit }: { onExit: () => void }) {
         {inMini && (
           <>
             <div className="exit-sep" aria-hidden />
-            <button className="slip slip-exit" onClick={onExit} data-testid="key-exit" aria-label="归：退出，回到「我的」"><span>归</span></button>
+            <button className="slip slip-exit" onClick={onExit} data-testid="key-exit" aria-label="归：退出，回到首页"><span>归</span></button>
           </>
         )}
       </nav>

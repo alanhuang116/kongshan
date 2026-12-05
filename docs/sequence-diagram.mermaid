@@ -33,19 +33,12 @@ sequenceDiagram
         H->>M: exitToMiniProgram()
         M->>S: flushProgress() → keepSpot() + flushSave()
         S-->>M: anlewo:v1 已同步落盘（21 字段不变）
-        M->>M: ensureJSSDK()（页面初始化已预加载；失败/超时给可见提示）
-        opt 辅助通道（可选，仅登记/埋点）
+        opt 辅助通道（已经有 wx.miniProgram 才发；拿不到不加载、不等待）
             M->>W: postMessage({action:'anlewo:exit',v:1,nonce,ts,from,origin})
             Note right of W: 数据暂存；web-view 销毁时可能送达也可能不送达
         end
-        M->>W: navigateBack({delta:1, fail: goHome})
-        alt navigateBack 成功（真有多一层页面栈）
-            W->>V: 退回上一页；webview 销毁
-            V-->>U: 回到上一页
-        else fail / 600ms 未离开 / JSSDK 拿不到
-            M->>M: location.replace(exitReturnUrl())（默认 /?v=me）
-            V-->>U: 同一 web-view 内换页回进入体验的 H5 页面
-        end
+        M->>M: location.replace(exitReturnUrl())（恒为 H5 首页 /）
+        V-->>U: 同一 web-view 内换页回进入体验后打开的 H5 首页
         opt 仅当 location.replace 本身失败
             M->>M: console.error + addNote 可见提示
             V-->>U: 留在游戏，看到「暂时回不去，请点小程序右上角关闭」

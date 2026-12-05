@@ -20,9 +20,7 @@ classDiagram
         +exitToMiniProgram() Promise~void~
     }
     class WxMiniProgram {
-        +navigateBack(opts) void
         +postMessage(opts) void
-        +getEnv(cb) void
     }
     class ExitIntent {
         +string action
@@ -65,7 +63,7 @@ classDiagram
     MiniProgramBridge ..> ExitIntent : 构造并 postMessage
     MiniProgramBridge --> KsRuntime : flushProgress
     KsRuntime --> StorePersistence : flushSave
-    WxMiniProgram ..> WebviewPage : navigateBack 尝试退栈；退不动 → location.replace 回 H5
+    WxMiniProgram ..> WebviewPage : postMessage 登记；location.replace('/') 销毁 web-view
     WxMiniProgram ..> WebviewPage : postMessage 经 bindmessage 送达
     WebviewPage --> ExitProtocol : 校验 e.detail.data[]
     WebviewPage ..> RouteLib : back 按钮复用 returnToStudy

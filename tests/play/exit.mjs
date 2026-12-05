@@ -1,6 +1,6 @@
 /**
  * 「归」的浏览器冒烟：普通 H5 无感、小程序 UA 出现入口、确认弹层逐帧居中、
- * 三种取消、确认后先落盘再 navigateBack，退不动时同域换页回 liuyao H5（默认 /?v=me）。
+ * 三种取消、确认后先落盘再尽力埋点，最后同域换页回 H5 首页 `/`。
  * 用法：KS_URL=http://localhost:3800/ node tests/play/exit.mjs（需先起 dev）
  */
 import { mkdirSync } from 'node:fs';
@@ -17,15 +17,12 @@ const ok = (name, pass, note = '') => { console.log(`${pass ? '  ✓' : '  ✗'}
 
 const injectWx = () => {
   window.__exitCalls = [];
-  const record = (c) => {
-    window.__exitCalls.push(c);
-    try { sessionStorage.setItem('__exitCalls', JSON.stringify(window.__exitCalls)); } catch { /* 无妨 */ }
-  };
   window.wx = {
     miniProgram: {
-      postMessage(o) { record(['postMessage', o.data]); },
-      // 真机同域换页进来时页面栈只有一层：navigateBack 会失败，接着由 H5 换页
-      navigateBack(o) { record(['navigateBack', { delta: o.delta }]); o.fail?.(new Error('no stack')); },
+      postMessage(o) {
+        window.__exitCalls.push(['postMessage', o.data]);
+        try { sessionStorage.setItem('__exitCalls', JSON.stringify(window.__exitCalls)); } catch { /* 无妨 */ }
+      },
     },
   };
 };
@@ -39,14 +36,13 @@ async function open(browser, ua, init, opts = {}) {
   page.on('request', (r) => { if (r.url().includes('res.wx.qq.com')) cdn.push(r.url()); });
   page.on('pageerror', (e) => errors.push(String(e.message)));
   page.on('console', (m) => { logs.push(`${m.type()}:${m.text()}`); });
-  await page.goto(PAGE_URL, { waitUntil: 'load', referer: opts.referer });
+  await page.goto(PAGE_URL, { waitUntil: 'load' });
   await page.waitForFunction(() => window.__ready === true, null, { timeout: 120000 });
   await page.waitForTimeout(400);
   return { ctx, page, cdn, errors, logs };
 }
 
-const isMe = (u) => u.pathname === '/' && u.searchParams.get('v') === 'me';
-const isJournal = (u) => u.pathname === '/' && u.searchParams.get('v') === 'journal';
+const isHome = (u) => u.pathname === '/' && u.search === '';
 const storedCalls = (page) => page.evaluate(() => { try { return JSON.parse(sessionStorage.getItem('__exitCalls') || '[]'); } catch { return []; } });
 
 const browser = await launch();
@@ -61,11 +57,11 @@ try {
     ok('无 res.wx.qq.com 请求', cdn.length === 0, cdn.join(' | '));
     ok('无 JS 报错', errors.length === 0, errors.join(' | '));
     await page.waitForTimeout(500);
-    await page.screenshot({ path: `${SHOTS}/10-browser-menu.png` });
+    await page.screenshot({ path: `${SHOTS}/11-browser-menu.png` });
     await ctx.close();
   }
 
-  // —— 小程序 UA + 注入通道：入口 / 弹层逐帧居中 / 取消 / 退不动时同域换页到 /?v=me ——
+  // —— 小程序 UA + 注入通道：入口 / 弹层逐帧居中 / 取消 / 退出换页回首页 ——
   {
     console.log('\n[小程序 web-view] 归去全流程');
     const { ctx, page, cdn, errors } = await open(browser, MINI_UA, injectWx);
@@ -75,7 +71,7 @@ try {
     ok('「归」挂在册页里', (await exit.innerText()).trim() === '归' && await page.locator('.exit-sep').count() === 1);
     ok('注入通道后无需加载 JSSDK', cdn.length === 0, cdn.join(' | '));
     await page.waitForTimeout(500);
-    await page.screenshot({ path: `${SHOTS}/10-mini-menu.png` });
+    await page.screenshot({ path: `${SHOTS}/11-mini-menu.png` });
 
     // Bug1 回归：动画期间（0/150/300ms）与动画后（600ms）逐帧断言卡片居中、不裁切
     const card = () => page.evaluate(() => {
@@ -91,7 +87,7 @@ try {
       const f = await card();
       ok(`弹层 ${ms}ms 居中且不裁切`, !!f && Math.abs(f.cx - f.vw / 2) <= 1 && f.l >= 0 && f.r <= f.vw,
         f ? `中心 ${f.cx}/${f.vw / 2}，左沿 ${f.l}` : '未取到卡片');
-      await page.screenshot({ path: `${SHOTS}/10-exit-card-${ms}ms.png` });
+      await page.screenshot({ path: `${SHOTS}/11-exit-card-${ms}ms.png` });
       await page.click('[data-testid="exit-cancel"]');
     }
 
@@ -120,13 +116,13 @@ try {
 
     await exit.click();
     await page.click('[data-testid="exit-confirm"]');
-    // navigateBack 立刻 fail → 同域换页回 /?v=me（页面会真的导航，先把调用记在 sessionStorage 里）
-    await page.waitForURL(isMe, { timeout: 8000 });
+    // 同域换页到首页会真的导航；调用记录先落 sessionStorage
+    await page.waitForURL(isHome, { timeout: 8000 });
     const calls = await storedCalls(page);
     const fields = await page.evaluate(() => { const raw = localStorage.getItem('anlewo:v1'); return raw ? Object.keys(JSON.parse(raw)).length : 0; });
-    ok('先落盘再发意图、再 navigateBack', calls.map((c) => c[0]).join('→') === 'postMessage→navigateBack', calls.map((c) => c[0]).join('→'));
-    ok('退不动时同域换页到 /?v=me', isMe(new URL(page.url())), page.url());
-    ok('没有 reLaunch', !calls.some((c) => c[0] === 'reLaunch'));
+    ok('换页前已发埋点', calls.map((c) => c[0]).join('→') === 'postMessage', calls.map((c) => c[0]).join('→'));
+    ok('同域换页回 H5 首页 /', isHome(new URL(page.url())), page.url());
+    ok('没有 navigateBack / reLaunch', !calls.some((c) => c[0] === 'navigateBack' || c[0] === 'reLaunch'));
     ok('存档 21 字段完整', fields === 21, `字段数 ${fields}`);
     const intent = calls.find((c) => c[0] === 'postMessage')?.[1];
     ok('协议字段正确', intent?.action === 'anlewo:exit' && intent?.v === 1 && intent?.from === 'anlewo' && intent?.origin === new URL(BASE).origin);
@@ -134,35 +130,20 @@ try {
     await ctx.close();
   }
 
-  // —— referrer 是同源 /?v=journal：退出应回那一页，而不是默认「我的」 ——
-  {
-    console.log('\n[小程序 web-view] 来源页 /?v=journal');
-    const { ctx, page } = await open(browser, MINI_UA, injectWx, { referer: BASE + '?v=journal' });
-    await page.click('[data-testid="key-menu"]');
-    await page.waitForSelector('[data-testid="key-exit"]');
-    await page.click('[data-testid="key-exit"]');
-    await page.waitForSelector('[data-testid="exit-confirm"]');
-    await page.click('[data-testid="exit-confirm"]');
-    await page.waitForURL(isJournal, { timeout: 8000 });
-    ok('referrer 同源根路径时回原页 /?v=journal', isJournal(new URL(page.url())), page.url());
-    await ctx.close();
-  }
-
-  // —— 小程序 UA 但容器未注入 wx 且 CDN 被拦：预加载仍发生，点归去照样同域换页 ——
+  // —— 小程序 UA 但容器未注入 wx 且 CDN 被拦：预加载仍发生，点归去照样换页回首页 ——
   {
     console.log('\n[小程序 web-view] 通道未注入');
-    const { ctx, page, cdn, errors, logs } = await open(browser, MINI_UA, undefined, { route: (route) => route.abort() });
+    const { ctx, page, cdn, errors } = await open(browser, MINI_UA, undefined, { route: (route) => route.abort() });
     ok('页面初始化即预加载 JSSDK（不必点退出）', cdn.length >= 1, cdn.join(' | '));
     await page.click('[data-testid="key-menu"]');
     await page.waitForSelector('[data-testid="key-exit"]');
     await page.click('[data-testid="key-exit"]');
     await page.waitForSelector('[data-testid="exit-confirm"]');
     await page.click('[data-testid="exit-confirm"]');
-    await page.waitForURL(isMe, { timeout: 8000 });
-    ok('通道不可用也照样换页到 /?v=me', isMe(new URL(page.url())), page.url());
-    ok('换页原因写进日志', logs.some((t) => t.includes('退出改走同域换页')), logs.slice(-2).join(' | '));
+    await page.waitForURL(isHome, { timeout: 8000 });
+    ok('通道不可用也照样换页回 /', isHome(new URL(page.url())), page.url());
     ok('无 JS 运行错误', errors.length === 0, errors.join(' | '));
-    await page.screenshot({ path: `${SHOTS}/10-no-bridge-home.png` });
+    await page.screenshot({ path: `${SHOTS}/11-no-bridge-home.png` });
     await ctx.close();
   }
 } finally {
