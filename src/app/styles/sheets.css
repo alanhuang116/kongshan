@@ -277,6 +277,8 @@ input[type='range']::-moz-range-thumb { width: 22px; height: 22px; border-radius
 
 /* 册页里放不下、要滚的时候：上下两沿淡出去（看得出那边还有），不是齐刷刷地切断 */
 .sheet-body { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 12px, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 12px, #000 calc(100% - 22px), transparent); }
+/* 触屏上不加（iPhone 上遮罩与滚动叠在一起，里面的东西有时画不出来，见 acts.css 的 .panel-body） */
+@media (pointer: coarse) { .sheet-body { -webkit-mask-image: none; mask-image: none; } }
 
 /* 天时：题头里日子后面一枚「回到此刻」（拨到了别的时辰、别的月份，或同游时自己拨过）；题头不跟着滚，拨到哪儿都看得见 */
 .sheet-sub .sky-date { display: inline-block; }

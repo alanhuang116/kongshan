@@ -86,8 +86,9 @@ export default function ActLayer() {
   // 进度：没有面板时跟在提示下面（只是看着的时候是单独的一道细线）；有面板时画在面板里
   const bar = !panel && !writing && p != null && p < 1 ? Math.max(0, p) : null;
   const from = str(st.from), head = from ? (/[《「]/.test(from) ? from : `《${from}》`) : str(st.source) ?? title;
-  // 右下那一枚（有按住的大键时它挪到右上）
-  const corner = panel && exit ? null : !panel && !writing && exit ? exit : { id: '', label: str(st.doneLabel) ?? '毕' };
+  // 右下那一枚（有按住的大键时它挪到右上；触屏上总在右上）。做完了的签只在面板里的（观象卡的「记下」），电脑上不另出；
+  // 触屏上也另出一枚：iPhone（微信里的网页也是）上面板里那枚偶尔画不出来，没有这一枚就退不出去
+  const corner = panel && exit ? (touch ? { id: exit.id, label: [...exit.label].length === 1 ? exit.label : '毕' } : null) : !panel && !writing && exit ? exit : { id: '', label: str(st.doneLabel) ?? '毕' };
   const foot = !writing && !!((hint && !compact) || (bar != null && !quiet) || meter || keys.length);
   const cls = ['act', writing && 'is-write', panel && 'has-panel', compact && 'is-compact', bare && 'has-bare', !corner && 'no-done', quiet && 'is-quiet', foot && 'has-foot', free && 'is-free', touch && 'is-touch', hold && 'has-hold', foot && meter && 'has-meter', steer && 'has-steer', tags.length && 'has-tags'].filter(Boolean).join(' ');
   return (

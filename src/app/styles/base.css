@@ -76,6 +76,8 @@
   --main-top: #2c2d30;
   --main-bot: #17181a;
   --main-ink: #f5f5f3;
+  /* 墨键上的字外面那一圈淡晕：墨刷在时看不出来，墨刷画不出来时字还认得出 */
+  --main-halo: rgba(20, 21, 24, 0.62);
   --lift: var(--shade-2);
   --night: 0;
   --serif: 'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', serif;
@@ -128,6 +130,7 @@
   --main-top: #e2cf9f;
   --main-bot: #c6af7d;
   --main-ink: #16171a;
+  --main-halo: rgba(250, 248, 242, 0.6);
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -165,7 +168,7 @@ kbd { font: 500 11px/1 system-ui, sans-serif; white-space: nowrap; }
 .key:active:not(:disabled), .opt:active:not(:disabled) { transform: translateY(1px) scale(0.985); box-shadow: var(--key-shadow-down); transition-duration: 0.08s; }
 .key:disabled, .opt:disabled { color: var(--ink-3); background: transparent; box-shadow: none; border-style: dashed; border-color: var(--rule); }
 /* 墨键：一笔横刷的浓墨（夜里是金），字留白。主操作（一屏一枚）与选中的签都是它；墨比键本身宽出一点，像笔锋出了格 */
-.opt.is-on, .key.is-on, .key.is-main { color: var(--main-ink); background: none; border-color: transparent; box-shadow: none; }
+.opt.is-on, .key.is-on, .key.is-main { color: var(--main-ink); background: none; border-color: transparent; box-shadow: none; text-shadow: 0 0 2px var(--main-halo), 0 0 1px var(--main-halo); }
 .opt.is-on::before, .key.is-on::before, .key.is-main::before { content: ''; position: absolute; inset: -3px -7px -2px -6px; z-index: -1; background: linear-gradient(var(--main-top), var(--main-bot)); -webkit-mask: var(--m-ink) 0 0 / 100% 100% no-repeat; mask: var(--m-ink) 0 0 / 100% 100% no-repeat; transition: transform 0.4s var(--out), opacity 0.25s; pointer-events: none; }
 /* 底座：主操作落在里面——不再是下凹的塑料槽，只留出一点余地给墨锋 */
 .well { display: inline-flex; padding: 4px 8px; }

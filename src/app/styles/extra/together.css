@@ -98,3 +98,6 @@ body[data-tg-open] .dock { opacity: 0; visibility: hidden; }
   .tg-panel { top: calc(var(--sat) + 8px); width: min(372px, calc(100vw - var(--sal) - var(--sar) - 2 * clamp(14px, 2.2vw, 30px))); max-height: calc(100dvh - var(--sat) - var(--sab) - 16px); }
   .tg-body { gap: 8px; padding-top: 9px; }
 }
+
+/* 触屏上不加淡出的遮罩（见 acts.css 的 .panel-body） */
+@media (pointer: coarse) { .tg-body { -webkit-mask-image: none; mask-image: none; } }

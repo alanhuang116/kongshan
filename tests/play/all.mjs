@@ -32,6 +32,7 @@ const PLAN = [
   ['smooth', 'smooth.mjs', [], { KS_URL: APP }],
   ['hold', 'hold.mjs', [], { KS_URL: APP }],
   ['freeacts', 'freeacts.mjs', [], { KS_URL: APP }],
+  ['exits', 'exits.mjs', [], { KS_URL: APP }],
   ['flow-desk', 'flow.mjs', ['desk'], { KS_URL: APP }],
   ['flow-phone', 'flow.mjs', ['phone'], { KS_URL: APP }],
   ['together', 'together.mjs', [], { KS_URL: APP }],
