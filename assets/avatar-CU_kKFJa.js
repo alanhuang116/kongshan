@@ -1,0 +1,1 @@
+import{e4 as t}from"./index-ChSv5KaS.js";import{e5 as f,e6 as s}from"./index-ChSv5KaS.js";import"./react-BpaniaUk.js";import"./three-CR1u1iWh.js";function m(r,e){return new t(r,e)}export{t as Figure,f as Idle,s as SCHOLAR,m as createAvatar};
