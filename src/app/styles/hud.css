@@ -1,6 +1,7 @@
 /* 走动时的界面，都贴着画的四角：左上是处名（浮出来又退下去），右上是日子、时辰的卦与简册；
-   画面里是近处那几件事的小签；触屏左下是摇杆与「疾」、右下是做事的印。画的当中什么也不放。 */
-.hud { position: absolute; inset: 0; pointer-events: none; animation: fade 1.6s var(--out) backwards; }
+   画面里是近处那几件事的小签；触屏底下居中的是摇杆（「疾」在它右上）、右下是做事的印。画的当中什么也不放。 */
+/* 摇杆那一组的尺子：底下居中的控制器与走法提示都照它算；矮屏在同一处改小，两处不会走散 */
+.hud { position: absolute; inset: 0; --stick-size: clamp(108px, 28vw, 132px); pointer-events: none; animation: fade 1.6s var(--out) backwards; }
 .hud > * { pointer-events: auto; }
 .hud.is-act .place, .hud.is-act .corner, .hud.is-act .dock, .hud.is-act .stick, .hud.is-act .run-key, .hud.is-act .act-key { opacity: 0; pointer-events: none; }
 .hud.is-act.is-free .stick, .hud.is-act.is-free .run-key { opacity: 1; pointer-events: auto; }
@@ -108,8 +109,12 @@
 .run-hint { animation-delay: 0s; }
 
 /* —— 触屏：摇杆、「疾」与做事的印 —— */
+/* 容器的框就是摇杆本体那一枚圆：translateX(-50%) 之后摇杆圆心正对屏心。「疾」相对容器（也就是相对摇杆）仍在右上，
+   会溢出容器右侧——容器没有 overflow，照旧显示；容器自己不吃指针，两枚键照旧可点 */
+.hud > .touch-controls { position: absolute; left: 50%; bottom: calc(var(--sab) + clamp(22px, 6vh, 56px)); width: var(--stick-size); height: var(--stick-size); transform: translateX(-50%); pointer-events: none; }
+.touch-controls .stick, .touch-controls .run-key { pointer-events: auto; }
 /* 摇杆：一圈下凹的底座，里面一枚凸起的钮 */
-.stick { position: absolute; left: calc(var(--sal) + clamp(18px, 5vw, 44px)); bottom: calc(var(--sab) + clamp(22px, 6vh, 56px)); width: clamp(108px, 28vw, 132px); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(closest-side, var(--wash) 52%, color-mix(in srgb, var(--wash) 55%, transparent) 80%, transparent); border: 0; box-shadow: none; opacity: 0.85; touch-action: none; user-select: none; -webkit-user-select: none; transition: opacity 0.5s; }
+.stick { position: absolute; left: 0; bottom: 0; width: var(--stick-size); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(closest-side, var(--wash) 52%, color-mix(in srgb, var(--wash) 55%, transparent) 80%, transparent); border: 0; box-shadow: none; opacity: 0.85; touch-action: none; user-select: none; -webkit-user-select: none; transition: opacity 0.5s; }
 /* 一圈笔画不匀的墨环（底座） */
 .stick::before { content: ''; position: absolute; inset: 4px; background: var(--ink-3); -webkit-mask: var(--m-ring) center / 100% 100% no-repeat; mask: var(--m-ring) center / 100% 100% no-repeat; transition: background-color 0.3s, transform 0.6s var(--out); pointer-events: none; }
 /* 钮：一滴墨，周围晕一圈淡墨 */
@@ -118,7 +123,7 @@
 .stick.is-on::before { background: var(--ink-2); transform: rotate(-20deg); }
 .stick.is-on b { background: radial-gradient(closest-side, var(--ink) 55%, color-mix(in srgb, var(--ink) 28%, transparent) 75%, transparent); }
 /* 「疾」：摇杆右上方一枚小圆键；跑着时是墨（夜里是金） */
-.run-key { position: absolute; isolation: isolate; left: calc(var(--sal) + clamp(18px, 5vw, 44px) + clamp(108px, 28vw, 132px) + 12px); bottom: calc(var(--sab) + clamp(22px, 6vh, 56px) + clamp(108px, 28vw, 132px) * 0.62); width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center; font-family: var(--brush); font-size: 21px; color: var(--ink); background: radial-gradient(closest-side, var(--wash) 62%, transparent); border: 0; box-shadow: none; opacity: 0.92; transition: opacity 0.5s, transform 0.25s var(--out), color 0.25s; }
+.run-key { position: absolute; isolation: isolate; left: calc(var(--stick-size) + 12px); bottom: calc(var(--stick-size) * 0.62); width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center; font-family: var(--brush); font-size: 21px; color: var(--ink); background: radial-gradient(closest-side, var(--wash) 62%, transparent); border: 0; box-shadow: none; opacity: 0.92; transition: opacity 0.5s, transform 0.25s var(--out), color 0.25s; }
 .run-key::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--ink-2); -webkit-mask: var(--m-ring) center / 100% 100% no-repeat; mask: var(--m-ring) center / 100% 100% no-repeat; transition: transform 0.5s var(--out), background-color 0.25s; pointer-events: none; }
 /* 在跑：墨团填满（夜里是金），字留白 */
 .run-key::after { content: ''; position: absolute; inset: 5px; z-index: -1; border-radius: 50%; background: linear-gradient(var(--main-top), var(--main-bot)); -webkit-mask: var(--m-dot) center / 100% 100% no-repeat; mask: var(--m-dot) center / 100% 100% no-repeat; transform: scale(0.2); opacity: 0; transition: transform 0.4s var(--out), opacity 0.3s; pointer-events: none; }
@@ -188,10 +193,8 @@
   .roll::before { top: 9px; }
   .roll::after { bottom: 9px; }
 }
-/* 竖着的手机：「疾」原在摇杆右上，正落在屏幕当中（试玩的人说占着中间）——挪到摇杆正上方，左手拇指往上一够就到 */
-@media (max-width: 560px) {
-  .run-key { left: calc(var(--sal) + clamp(18px, 5vw, 44px) + (clamp(108px, 28vw, 132px) - 50px) / 2); bottom: calc(var(--sab) + clamp(22px, 6vh, 56px) + clamp(108px, 28vw, 132px) + 22px); }
-}
+/* 竖着的手机：「疾」仍旧在摇杆右上——它原先被挪到摇杆正上方，是因为摇杆贴在左下、那样一枚正落在屏幕当中；
+   如今摇杆本体居中，把「疾」搬回右上也不会占着中间，它跟着摇杆一起走。窄屏不再单独改它的位置 */
 @media (max-width: 560px) {
   .when { gap: 8px; padding: 0 11px 0 9px; }
   .when span { font-size: 14.5px; }
@@ -201,8 +204,9 @@
 @media (max-height: 460px) {
   .place p { display: none; }
   .dock { bottom: calc(var(--sab) + 14px); }
-  .stick { width: 100px; bottom: calc(var(--sab) + 14px); }
-  .run-key { left: calc(var(--sal) + clamp(18px, 5vw, 44px) + 112px); bottom: calc(var(--sab) + 14px + 58px); }
+  /* 矮屏只改这一组的尺子和离底距离：摇杆缩到 100px、疾键的右上位置跟着算，整组照样居中 */
+  .hud { --stick-size: 100px; }
+  .hud > .touch-controls { bottom: calc(var(--sab) + 14px); }
   .act-key { bottom: calc(var(--sab) + 22px); }
   .slip { min-height: 112px; padding: 21px 0; }
   .roll::before { top: 11px; }
@@ -210,8 +214,8 @@
 }
 /* 触屏时提示别压着摇杆与印 */
 /* 触屏时提示落在「疾」那一枚上面（「疾」在摇杆右上：摇杆离底的距离 + 摇杆高的六成 + 自己的高） */
-.hud.is-touch .dock { bottom: calc(var(--sab) + clamp(22px, 6vh, 56px) + clamp(108px, 28vw, 132px) * 0.62 + 60px); }
+.hud.is-touch .dock { bottom: calc(var(--sab) + clamp(22px, 6vh, 56px) + var(--stick-size) * 0.62 + 60px); }
 /* 横着的手机：走法提示在上沿，落在左上的处名与右上的「同游」那一枚之间 */
 @media (max-height: 460px) { .hud.is-touch .dock { bottom: auto; top: calc(var(--sat) + 70px); left: calc(var(--sal) + 120px); right: calc(var(--sar) + 120px); padding: 0; } }
-/* 竖着的手机：左边一列是摇杆与它上面的「疾」——走法提示让开这一列，落在右边那一片的当中 */
-@media (max-width: 560px) { .hud.is-touch .dock { left: calc(var(--sal) + clamp(18px, 5vw, 44px) + clamp(108px, 28vw, 132px)); padding: 0 8px 0 4px; } }
+/* 竖着的手机：摇杆与「疾」已经成组居中，走法提示就在它们上头，不必再往右让出左下那一列——恢复全宽居中 */
+@media (max-width: 560px) { .hud.is-touch .dock { left: 0; right: 0; padding: 0 16px; } }

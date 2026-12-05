@@ -1,0 +1,52 @@
+sequenceDiagram
+    autonumber
+    actor U as 用户
+    participant H as Hud.tsx
+    participant C as ExitConfirm.tsx
+    participant M as miniprogram.ts
+    participant S as store.ts / ks.ts
+    participant W as wx.miniProgram (JSSDK/注入)
+    participant V as webview.wxml/js (小程序)
+
+    rect rgb(238,238,238)
+    Note over H,V: 分支一：普通浏览器 / 独立 H5（非微信环境）
+    U->>H: 进入游戏
+    H->>M: isInMiniProgram()
+    M-->>H: false
+    H-->>U: 菜单不渲染「归」条目，体验完全不变
+    end
+
+    U->>H: 点「册」
+    H-->>U: 展开两卷竹简 + 朱砂分隔线 +「归」（仅小程序内）
+    U->>H: 点「归」
+    H->>C: setExitConfirm(true)
+    C-->>U: 墨色遮罩 + 居中竹简卡片「欲归去？」
+
+    alt 分支二：点「且住」/ 点遮罩 / Esc
+        U->>C: 取消
+        C->>H: onCancel → setExitConfirm(false)
+        H-->>U: 留在游戏，无任何副作用
+    else 分支三：点「归去」（主路径）
+        U->>C: 确认
+        C->>H: onConfirm
+        H->>C: setExitConfirm(false)
+        H->>M: exitToMiniProgram()
+        M->>M: getWx() 探测；无则 ensureJSSDK() 按需加载
+        M->>S: flushProgress() → keepSpot() + flushSave()
+        S-->>M: anlewo:v1 已同步落盘（21 字段不变）
+        opt 辅助通道（可选，仅登记/埋点）
+            M->>W: postMessage({action:'anlewo:exit',v:1,nonce,ts,from,origin})
+            Note right of W: 数据暂存；此时不送达
+        end
+        M->>W: navigateBack({delta:1, fail: reLaunch 书斋})
+        alt 页面栈 > 1（常规：书斋 navigateTo 打开 webview）
+            W->>V: 返回上一页（来源页/书斋），webview 销毁
+        else 已是首页 / navigateBack 失败
+            W->>V: fail → reLaunch('/pages/shu/index?stay=1')
+        end
+        opt bindmessage 在后退/销毁时批量触发
+            V->>V: onMessage(e) 逐条 isValidExitIntent(data, this.webOrigin)
+            Note right of V: 合法则登记埋点；不再次导航（避免双重后退）
+        end
+        V-->>U: 回到 liuyao 书斋 / 来源页（无 toast）
+    end

@@ -9,7 +9,7 @@ import * as walk from '../world/walk';
 import { today } from './calendar';
 import * as snd from './sound';
 import { hasSheet } from './sheets/extra';
-import { addEntry, addFound, addNote, patch, saveWorld, saved, setUi, ui, type Sheet, type Spot } from './store';
+import { addEntry, addFound, addNote, flushSave, patch, saveWorld, saved, setUi, ui, type Sheet, type Spot } from './store';
 import { PLACES } from '../world/site';
 import { WORDS, guaOf } from './texts';
 import type { Wear } from '../world/avatar/dress';
@@ -215,12 +215,17 @@ export async function boot(canvas: HTMLCanvasElement) {
 }
 
 /** 人此刻停在哪：正在走动（不在题名页、没在做事、没在换处）时记下来 */
-function keepSpot() {
+export function keepSpot() {
   const k = ks;
   if (!k || ui.get().phase !== 'roam' || k.nav.busy || k.overview) return;
   const p = k.player, prev = saved.get().spot;
   if (prev && Math.hypot(prev.x - p.pos.x, prev.z - p.pos.z) < 0.5 && Math.abs(prev.yaw - p.yaw) < 0.3) return;
   patch({ spot: { x: Math.round(p.pos.x * 100) / 100, z: Math.round(p.pos.z * 100) / 100, yaw: Math.round(p.yaw * 100) / 100, zone: p.zone ?? 'ground', place: k.nav.cur, t: Date.now() } });
+}
+/** 退出前：先记下人停在哪，再把存档同步写掉（web-view 一销毁，定时器可能来不及跑） */
+export function flushProgress(): void {
+  keepSpot();
+  flushSave();
 }
 /** 上回停的地方还能不能站（在图里、不在水里墙里）：能就返回它 */
 export function resumeSpot(): Spot | null {

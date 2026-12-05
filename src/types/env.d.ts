@@ -11,3 +11,16 @@ interface ImportMetaEnv {
   readonly VITE_ANLEWO_SYNC?: string;
   readonly VITE_ANLEWO_SYNC_API?: string;
 }
+
+/** 微信小程序 web-view 注入的 JSSDK 通道，只声明「归」用到的几个接口 */
+interface WxMiniProgram {
+  navigateBack(opts?: { delta?: number; fail?: (e: unknown) => void; complete?: () => void }): void;
+  reLaunch(opts: { url: string; fail?: (e: unknown) => void }): void;
+  postMessage(opts: { data: unknown }): void;
+  getEnv?(cb: (res: { miniprogram: boolean }) => void): void;
+}
+
+interface Window {
+  wx?: { miniProgram?: WxMiniProgram };
+  __wxjs_environment?: string;
+}

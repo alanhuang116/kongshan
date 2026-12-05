@@ -1,0 +1,71 @@
+classDiagram
+    class Hud {
+        +boolean menu
+        +boolean exitConfirm
+        +Menu() JSX
+        +handleExitClick() void
+        +handleConfirm() void
+    }
+    class ExitConfirm {
+        +boolean open
+        +onCancel() void
+        +onConfirm() void
+        +render() JSX
+    }
+    class MiniProgramBridge {
+        +isInMiniProgram() boolean
+        +getWx() WxMiniProgram|null
+        +ensureJSSDK() Promise~boolean~
+        +exitToMiniProgram() Promise~void~
+    }
+    class WxMiniProgram {
+        +navigateBack(opts) void
+        +reLaunch(opts) void
+        +postMessage(opts) void
+        +getEnv(cb) void
+    }
+    class ExitIntent {
+        +string action
+        +number v
+        +string nonce
+        +number ts
+        +string from
+        +string origin
+    }
+    class StorePersistence {
+        +flushSave() void
+        +persist() void
+        +patch(partial) void
+    }
+    class KsRuntime {
+        +flushProgress() void
+        +keepSpot() void
+    }
+    class WebviewPage {
+        +string src
+        +string webOrigin
+        +onMessage(e) void
+        +onShow() void
+        +back() void
+    }
+    class ExitProtocol {
+        +isValidExitIntent(msg, expectedOrigin) boolean
+        +ACTION string
+        +VERSION number
+        +MAX_AGE_MS number
+    }
+    class RouteLib {
+        +returnToStudy() void
+    }
+
+    Hud --> ExitConfirm : 挂载 / open
+    Hud --> MiniProgramBridge : 点「归去」调用 exitToMiniProgram
+    ExitConfirm --> MiniProgramBridge : onConfirm 触发退出
+    MiniProgramBridge --> WxMiniProgram : 探测 + 调用
+    MiniProgramBridge ..> ExitIntent : 构造并 postMessage
+    MiniProgramBridge --> KsRuntime : flushProgress
+    KsRuntime --> StorePersistence : flushSave
+    WxMiniProgram ..> WebviewPage : navigateBack 销毁 webview
+    WxMiniProgram ..> WebviewPage : postMessage 经 bindmessage 送达
+    WebviewPage --> ExitProtocol : 校验 e.detail.data[]
+    WebviewPage ..> RouteLib : back 按钮复用 returnToStudy

@@ -1,0 +1,17 @@
+/* 「归」：册页最底下一道朱砂细线 + 一枚朱砂字竹简；只在微信小程序里出现 */
+.exit-sep { flex: none; align-self: stretch; width: 1px; min-height: 100px; background: var(--zhu); opacity: 0.55; }
+.slip-exit, .slip-exit span { color: var(--zhu); }
+.slip-exit::after { content: ''; position: absolute; inset: -4px -6px; border-radius: 50%; background: var(--zhu); opacity: 0.1; -webkit-mask: var(--m-ring) center / 100% 100% no-repeat; mask: var(--m-ring) center / 100% 100% no-repeat; pointer-events: none; }
+@media (max-width: 560px) { .exit-sep { min-height: 78px; } }
+
+/* 二次确认：墨色半透明遮罩 + 居中竹简卡片；点遮罩本身等于「且住」 */
+.exit-mask { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: calc(var(--sat) + 20px) calc(var(--sar) + 20px) calc(var(--sab) + 20px) calc(var(--sal) + 20px); background: color-mix(in srgb, var(--ink) 44%, transparent); animation: fade 0.3s var(--out) backwards; }
+.exit-card { position: relative; width: min(360px, 100%); display: grid; gap: 12px; padding: 24px 28px 22px; text-align: center; animation: rise-x 0.45s var(--out) backwards; }
+.exit-title { font-family: var(--brush); font-size: 29px; line-height: 1.2; letter-spacing: 0.16em; color: var(--title); }
+.exit-desc { font-family: var(--kai); font-size: 15.5px; line-height: 1.8; letter-spacing: 0.08em; color: var(--ink-2); text-wrap: pretty; }
+.exit-actions { display: flex; justify-content: center; gap: 12px; padding-top: 6px; }
+.exit-btn { min-width: 96px; min-height: 44px; padding: 0 18px; font-family: var(--kai); font-size: 16px; letter-spacing: 0.22em; text-indent: 0.22em; color: var(--ink-2); border: 1px solid var(--rule); border-radius: 2px; background: var(--tex) 0 0 / var(--tex-size), var(--glass-2); transition: color 0.25s, border-color 0.25s, transform 0.2s var(--out); }
+.exit-btn:active { transform: translateY(1px); }
+.exit-btn-main { color: var(--zhu-ink); border-color: transparent; background: var(--zhu); }
+@media (hover: hover) { .exit-btn:hover { color: var(--ink-max); border-color: var(--ink-3); } .exit-btn-main:hover { color: var(--zhu-ink); border-color: transparent; filter: brightness(1.06); } }
+@media (max-height: 460px) { .exit-card { gap: 8px; padding: 16px 22px 14px; } .exit-title { font-size: 25px; } .exit-desc { font-size: 14.5px; line-height: 1.6; } }

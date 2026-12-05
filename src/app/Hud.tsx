@@ -1,7 +1,9 @@
 import { memo, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { PLACES } from '../world/site';
+import ExitConfirm from './ExitConfirm';
 import { GuaGlyph } from './Gua';
 import { branchOf, cn } from './calendar';
+import { exitToMiniProgram, isInMiniProgram } from './miniprogram';
 import { useBrush, useGlyphKey } from './face';
 import { doAct, getKs, openSheet, setRun, setStick, SUN, toggleMenu } from './ks';
 import { hasSheet } from './sheets/extra';
@@ -148,7 +150,7 @@ function Markers({ touch }: { touch: boolean }) {
   );
 }
 
-/** 摇杆（触屏）：左下一圈下凹的底座，里面一枚凸起的钮；按住往哪边推，人就往哪边走；推到头是快走。 */
+/** 摇杆（触屏）：屏幕底下居中的一圈下凹底座，里面一枚凸起的钮；按住往哪边推，人就往哪边走；推到头是快走。 */
 function Stick() {
   const base = useRef<HTMLDivElement>(null), knob = useRef<HTMLElement>(null);
   useNoGesture(base);
@@ -237,7 +239,7 @@ function WalkHint({ touch }: { touch: boolean }) {
   return (
     <p className={`walk-hint glass${gone ? ' is-gone' : ''}`} role="note">
       {touch
-        ? <><span><b>左下的环</b>推着走</span><span><b>拖动</b>转看四周</span><span><b>双指</b>远近</span><span><b>点地面</b>也走过去</span></>
+        ? <><span><b>底下的环</b>推着走</span><span><b>拖动</b>转看四周</span><span><b>双指</b>远近</span><span><b>点地面</b>也走过去</span></>
         : <><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>走</span><span><b>拖动</b>转看四周</span><span><b>滚轮</b>远近</span><span><b>点地面</b>也走过去</span></>}
     </p>
   );
@@ -271,9 +273,11 @@ const ROLLS: Array<Array<[Exclude<Sheet, null>, string]>> = [
   [['xiang', '观象册'], ['xiu', '修为'], ['journal', '起居注'], ['sound', '声与画'], ['about', '关于']],
 ];
 const rolls = () => ROLLS.map((r) => r.filter(([id]) => hasSheet(id))).filter((r) => r.length > 0);
-function Menu() {
+function Menu({ onExit }: { onExit: () => void }) {
   // 竹简上的字体晚到时重画（iPhone 的磨砂层里会留空白）
   const gk = useGlyphKey(rolls().flat().map(([, n]) => n).join(''));
+  // 只有微信小程序的 web-view 里才有「归」；普通浏览器连 DOM 都不出，也不加载 JSSDK
+  const inMini = isInMiniProgram();
   return (
     <>
       <div className="menu-back" onClick={() => toggleMenu(false)} />
@@ -285,6 +289,12 @@ function Menu() {
             ))}
           </div>
         ))}
+        {inMini && (
+          <>
+            <div className="exit-sep" aria-hidden />
+            <button className="slip slip-exit" onClick={onExit} data-testid="key-exit" aria-label="归：退出，返回书斋"><span>归</span></button>
+          </>
+        )}
       </nav>
     </>
   );
@@ -313,6 +323,8 @@ export default function Hud() {
   // 星笺开着（夜里点了天）：触屏上摇杆、「疾」、印先收起来，笺落在下面
   const skyOn = useStore(ui, (s) => !!s.sky);
   const menu = useStore(ui, (s) => s.menu);
+  // 「归去」的二次确认：只用 Hud 自己的状态，不进 ui / 存档
+  const [exitConfirm, setExitConfirm] = useState(false);
   // 只看时辰（画里的钟点每秒都在走，时辰换了才重画这一角）
   const branch = useStore(ui, (s) => branchOf(s.hour));
   const day = useStore(ui, (s) => s.day);
@@ -321,16 +333,19 @@ export default function Hud() {
   const [touch] = useState(coarse);
   useEffect(() => {
     if (!menu) return;
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') toggleMenu(false); };
+    // 弹层开着时 Esc 只关弹层，别把册页一起收了（ExitConfirm 自己会听同一个键）
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && !exitConfirm) toggleMenu(false); };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [menu]);
+  }, [menu, exitConfirm]);
   const byMonth = xx === 'month', now = XIAOXI[byMonth ? month : branch], tag = byMonth ? YUE[now.i] : now.branch;
   // 扫叶这样的事，做的时候人照常走动：摇杆得留着
   const free = !!(act && getKs()?.acts[act]?.free);
   const dayName = `第${cn(day + 1)}日`;
   // 时辰、卦名的字体晚到时让它们重画（iPhone 的磨砂层里会留空白）
   const gk = useGlyphKey(`${dayName}${tag}·${now.gua.name}册`);
+  const closeExit = () => setExitConfirm(false);
+  const confirmExit = () => { setExitConfirm(false); void exitToMiniProgram(); };
   return (
     <div className={`hud${busy ? ' is-busy' : ''}${act ? ' is-act' : ''}${free ? ' is-free' : ''}${sheet ? ' has-sheet' : ''}${touch ? ' is-touch' : ''}${skyOn ? ' has-sky' : ''}`}>
       <Markers touch={touch} />
@@ -346,19 +361,25 @@ export default function Hud() {
           </button>
           <button className={`menu-key${menu ? ' is-on' : ''}`} onClick={() => toggleMenu()} aria-expanded={menu} aria-label={`册：${rolls().flat().map(([, n]) => n).join('、')}`} data-testid="key-menu">册</button>
         </div>
-        {menu && <Menu />}
+        {menu && <Menu onExit={() => setExitConfirm(true)} />}
       </div>
       <footer className="dock">
         <WalkHint touch={touch} />
         <RunHint touch={touch} />
       </footer>
-      {touch && <Stick />}
-      {touch && <RunKey />}
+      {/* 摇杆本体在屏幕底下居中，「疾」挂在它右上跟着走；两者的相对位置交给 .touch-controls 摆，免得窄屏把它们拆开 */}
+      {touch && (
+        <div className="touch-controls">
+          <Stick />
+          <RunKey />
+        </div>
+      )}
       {touch && near && (
         <button key={near.id} className="act-key glass" onClick={() => doAct()} data-testid="act-key" aria-label={near.label}>
           <span>{near.label}</span>
         </button>
       )}
+      <ExitConfirm open={exitConfirm} onCancel={closeExit} onConfirm={confirmExit} />
     </div>
   );
 }

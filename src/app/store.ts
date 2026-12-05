@@ -234,6 +234,14 @@ saved.sub(() => {
   if (pending) return;
   pending = setTimeout(() => { pending = 0; persist(); }, 300) as unknown as number;
 });
+/** 立刻落盘：退出前把 300ms 防抖的那一笔写掉，「此间进度已存」才说得实 */
+export function flushSave(): void {
+  if (pending) {
+    clearTimeout(pending);
+    pending = 0;
+  }
+  persist();
+}
 export const patch = (p: Partial<Saved>) => saved.set((s) => ({ ...s, ...p }));
 export function addEntry(e: Omit<Entry, 't'>) {
   saved.set((s) => ({ ...s, journal: [...s.journal, { ...e, t: Date.now() }].slice(-3000) }));
