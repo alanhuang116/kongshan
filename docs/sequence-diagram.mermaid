@@ -36,14 +36,18 @@ sequenceDiagram
         M->>M: ensureJSSDK()（页面初始化已预加载；失败/超时给可见提示）
         opt 辅助通道（可选，仅登记/埋点）
             M->>W: postMessage({action:'anlewo:exit',v:1,nonce,ts,from,origin})
-            Note right of W: 数据暂存；reLaunch 销毁 web-view 时可能送达也可能不送达
+            Note right of W: 数据暂存；web-view 销毁时可能送达也可能不送达
         end
-        M->>W: reLaunch({url:'/pages/me/index'})
-        W->>V: 清空页面栈，直接打开「我的」；webview 销毁
-        alt reLaunch 成功
-            V-->>U: 落在 pages/me/index「我的」（任意入口一致）
-        else reLaunch 失败（fail / 抛错）
-            M->>M: exitFailed(准确原因) + addNote 可见提示
+        M->>W: navigateBack({delta:1, fail: goHome})
+        alt navigateBack 成功（真有多一层页面栈）
+            W->>V: 退回上一页；webview 销毁
+            V-->>U: 回到上一页
+        else fail / 600ms 未离开 / JSSDK 拿不到
+            M->>M: location.replace(exitReturnUrl())（默认 /?v=me）
+            V-->>U: 同一 web-view 内换页回进入体验的 H5 页面
+        end
+        opt 仅当 location.replace 本身失败
+            M->>M: console.error + addNote 可见提示
             V-->>U: 留在游戏，看到「暂时回不去，请点小程序右上角关闭」
         end
         opt bindmessage 在销毁时触发（可能不送达）

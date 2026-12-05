@@ -3,9 +3,9 @@
  *
  * 三条要紧的规矩：
  *   1. 浏览器/独立 H5 里一律不显「归」，也**不发任何 JSSDK 请求**；小程序里则一进页面就预加载，别等点退出那一刻。
- *   2. 退出由 H5 独占：reLaunch 直达「我的」；postMessage 只作来源登记（它在小程序后退/销毁时才送达），
- *      小程序端 onMessage 绝不导航。
- *   3. 退出绝不静默失败：通道拿不到、reLaunch 失败都要报错并给用户看得见的提示。
+ *   2. 游戏与 liuyao H5 同域、同 web-view：退出优先用 `navigateBack`，退不动时用 `location.replace`
+ *      在同一 web-view 内换页回来源页（默认「我的」页 /?v=me）；postMessage 只作来源登记，小程序端 onMessage 绝不导航。
+ *   3. 退出绝不静默失败：同域换页不需要小程序能力，只有 `location.replace` 本身失败才给用户看得见的提示。
  */
 import { flushProgress } from './ks';
 import { addNote } from './store';
@@ -22,13 +22,11 @@ export interface ExitIntent {
 
 /** 只声明真正用到的微信接口，不引 @types/weixin-js-sdk */
 export interface WxMiniProgram {
-  reLaunch(opts: { url: string; fail?: (e: unknown) => void }): void;
+  navigateBack(opts?: { delta?: number; fail?: (e: unknown) => void }): void;
   postMessage(opts: { data: ExitIntent }): void;
   getEnv?(cb: (res: { miniprogram: boolean }) => void): void;
 }
 
-/** 『归去』落点：清空页面栈直达「我的」，不依赖页面栈上一页（那可能是书斋/古诗词伪装页） */
-export const EXIT_TARGET_URL = '/pages/me/index';
 const JSSDK_URL = 'https://res.wx.qq.com/open/js/jweixin-1.6.0.js';
 const SCRIPT_ID = 'anlewo-jweixin';
 /** JSSDK 加载上限；失败不缓存，下一次点「归去」还能重试 */
@@ -36,6 +34,8 @@ const JSSDK_TIMEOUT_MS = 4500;
 /** script.onload 之后 jweixin 可能还要异步把 miniProgram 挂到 wx 上，短轮询等它 */
 const WX_POLL_MS = 50;
 const WX_READY_MS = 600;
+/** navigateBack 迟迟没离开页面栈时，改走同域换页 */
+const BACK_TIMEOUT_MS = 600;
 
 /** 同步判定，render 时决定「归」显不显；UA 为主、__wxjs_environment 为辅 */
 export function isInMiniProgram(): boolean {
@@ -125,47 +125,60 @@ function exitIntent(): ExitIntent {
 }
 
 /**
- * 退出失败的统一出口：打明准确原因 + 给用户看得见的提示，绝不静默 return。
- * 浏览器/独立 H5 只记日志：『归』本就不显，不弹提示、不导航。
+ * 退出回跳：优先用进来时的来源页（同源且是 H5 根路径，如 /?v=me、/?v=journal、/），
+ * 取不到就用「我的」页 /?v=me。游戏与 liuyao H5 同域，同一 web-view 内换页即可。
  */
-function exitFailed(reason: string): void {
-  if (!isInMiniProgram()) {
-    console.error('[anlewo] 退出未执行：非小程序环境');
-    return;
-  }
-  console.error(`[anlewo] 退出未执行：${reason}`);
-  // 只用看得见的文字兜底，不碰 history.back()：web-view 的 history 里常有交接跳转，
-  // 一退就把游戏页整个换掉，连提示都来不及看见，用户只会觉得又"静默失败"了。
-  try { addNote('暂时回不去，请点小程序右上角关闭', 'warn'); } catch { /* 提示出不来也已打明了原因 */ }
+export function exitReturnUrl(): string {
+  const base = typeof location !== 'undefined' ? location.origin : '';
+  try {
+    const ref = typeof document !== 'undefined' ? document.referrer : '';
+    if (ref) {
+      const u = new URL(ref);
+      // 必须带 v= 房间参数才认：H5 用 pushState 切到「我的」时 referrer 只记文档加载时的 `/`，
+      // 那种情况要回 /?v=me，不能退回首页。
+      if (u.origin === base && u.pathname === '/' && /[?&]v=/.test(u.search)) return u.href;
+    }
+  } catch { /* referrer 不可解析就退回默认 */ }
+  return base ? new URL('/?v=me', base).href : '/?v=me';
 }
 
 /**
- * 「归去」的完整编排：先同步落盘，再登记来源，最后 reLaunch 直达「我的」。
- * 不依赖页面栈上一页（可能是书斋/古诗词伪装页），也不用 800ms 兜底。
+ * 「归去」的完整编排：先同步落盘，再登记来源，最后回 liuyao H5。
+ * 优先 navigateBack（真的有多一层页面栈时）；退不动（fail / 600ms 没离开）就在同一 web-view 内换页。
+ * JSSDK 拿不到也照样换页——同域换页不需要小程序能力。
  */
 export async function exitToMiniProgram(): Promise<void> {
   flushProgress();                          // ① 存档先落盘，弹层那句「已存」才属实
-  const ready = await ensureJSSDK();        // ② 小程序里早已预加载，这里通常立刻就绪
+  // 浏览器/独立 H5 不该有「归」；双保险：不在小程序里就只记日志、不导航
+  if (!isInMiniProgram()) { console.error('[anlewo] 退出未执行：非小程序环境'); return; }
+  const target = exitReturnUrl();
+  let navigated = false;
+  const goHome = (why: string): void => {
+    if (navigated) return;
+    navigated = true;
+    console.info(`[anlewo] 退出改走同域换页：${why} → ${target}`);
+    try { location.replace(target); }
+    catch (err) {
+      console.error('[anlewo] location.replace 失败', err);
+      try { addNote('暂时回不去，请点小程序右上角关闭', 'warn'); } catch { /* 提示出不来也已打明了原因 */ }
+    }
+  };
+  // ② 先拿通道（已预加载则立刻就绪）；拿不到就直接换页，不把「通道不可用」当主结果
+  const ready = await ensureJSSDK();
   const wx = getWx();
-  if (!ready || !wx) {
-    exitFailed('wx.miniProgram 通道不可用（JSSDK 加载失败/超时或被拦截）');
-    return;
-  }
+  if (!ready || !wx) { goHome('wx.miniProgram 通道不可用（JSSDK 加载失败/超时或被拦截）'); return; }
   try {
     wx.postMessage({ data: exitIntent() }); // ③ 辅助埋点；小程序后退/销毁时才送达
   } catch (err) {
     console.error('[anlewo] 退出意图登记失败（不挡退出）', err);
   }
   try {
-    wx.reLaunch({
-      url: EXIT_TARGET_URL,                 // ④ 清空页面栈直达「我的」
-      fail: (err) => {
-        console.error('[anlewo] reLaunch 失败', err);
-        exitFailed(`reLaunch(${EXIT_TARGET_URL}) 失败`);
-      },
-    });
+    wx.navigateBack({ delta: 1, fail: () => goHome('navigateBack 失败，栈里没有可退的页') });
   } catch (err) {
-    console.error('[anlewo] reLaunch 抛错', err);
-    exitFailed(`reLaunch(${EXIT_TARGET_URL}) 抛错`);
+    console.error('[anlewo] navigateBack 抛错', err);
+    goHome('navigateBack 抛错');
+    return;
   }
+  // 真机上同域换页进来的页面栈只有一层，navigateBack 可能既不 success 也不 fail：600ms 后自己换页
+  setTimeout(() => { if (!navigated) goHome('navigateBack 600ms 未离开页面栈'); }, BACK_TIMEOUT_MS);
 }
