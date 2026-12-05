@@ -1,6 +1,6 @@
 /**
  * 「归」的浏览器冒烟：普通 H5 无感、小程序 UA 出现入口、确认弹层逐帧居中、
- * 三种取消、确认后先落盘再退出、拿不到通道时有可见兜底。
+ * 三种取消、确认后先落盘再 reLaunch 直达「我的」、拿不到通道时有可见兜底。
  * 用法：KS_URL=http://localhost:3800/ node tests/play/exit.mjs（需先起 dev）
  */
 import { mkdirSync } from 'node:fs';
@@ -20,8 +20,8 @@ const injectWx = () => {
   window.wx = {
     miniProgram: {
       postMessage(o) { window.__exitCalls.push(['postMessage', o.data]); },
-      navigateBack(o) { window.__exitCalls.push(['navigateBack', o]); },
       reLaunch(o) { window.__exitCalls.push(['reLaunch', o]); },
+      navigateBack() { window.__exitCalls.push(['navigateBack']); },
     },
   };
 };
@@ -53,11 +53,11 @@ try {
     ok('无 res.wx.qq.com 请求', cdn.length === 0, cdn.join(' | '));
     ok('无 JS 报错', errors.length === 0, errors.join(' | '));
     await page.waitForTimeout(500);
-    await page.screenshot({ path: `${SHOTS}/08-browser-menu.png` });
+    await page.screenshot({ path: `${SHOTS}/09-browser-menu.png` });
     await ctx.close();
   }
 
-  // —— 小程序 UA + 注入通道：入口 / 弹层逐帧居中 / 取消 / 退出落盘 ——
+  // —— 小程序 UA + 注入通道：入口 / 弹层逐帧居中 / 取消 / 退出落「我的」 ——
   {
     console.log('\n[小程序 web-view] 归去全流程');
     const { ctx, page, cdn, errors } = await open(browser, MINI_UA, injectWx);
@@ -67,9 +67,9 @@ try {
     ok('「归」挂在册页里', (await exit.innerText()).trim() === '归' && await page.locator('.exit-sep').count() === 1);
     ok('注入通道后无需加载 JSSDK', cdn.length === 0, cdn.join(' | '));
     await page.waitForTimeout(500);
-    await page.screenshot({ path: `${SHOTS}/08-mini-menu.png` });
+    await page.screenshot({ path: `${SHOTS}/09-mini-menu.png` });
 
-    // Bug1 核心：动画期间（0/150/300ms）与动画后（600ms）逐帧断言卡片居中、不裁切
+    // Bug1 回归：动画期间（0/150/300ms）与动画后（600ms）逐帧断言卡片居中、不裁切
     const card = () => page.evaluate(() => {
       const el = document.querySelector('.exit-card');
       if (!el) return null;
@@ -83,7 +83,7 @@ try {
       const f = await card();
       ok(`弹层 ${ms}ms 居中且不裁切`, !!f && Math.abs(f.cx - f.vw / 2) <= 1 && f.l >= 0 && f.r <= f.vw,
         f ? `中心 ${f.cx}/${f.vw / 2}，左沿 ${f.l}` : '未取到卡片');
-      await page.screenshot({ path: `${SHOTS}/08-exit-card-${ms}ms.png` });
+      await page.screenshot({ path: `${SHOTS}/09-exit-card-${ms}ms.png` });
       await page.click('[data-testid="exit-cancel"]');
     }
 
@@ -112,26 +112,16 @@ try {
 
     await exit.click();
     await page.click('[data-testid="exit-confirm"]');
-    await page.waitForFunction(() => window.__exitCalls.some((c) => c[0] === 'navigateBack'));
+    await page.waitForFunction(() => window.__exitCalls.some((c) => c[0] === 'reLaunch'));
     const state = await page.evaluate(() => {
       const raw = localStorage.getItem('anlewo:v1');
-      return { calls: window.__exitCalls.map((c) => c[0]), intent: window.__exitCalls.find((c) => c[0] === 'postMessage')?.[1], nav: window.__exitCalls.find((c) => c[0] === 'navigateBack')?.[1], fields: raw ? Object.keys(JSON.parse(raw)).length : 0 };
+      return { calls: window.__exitCalls.map((c) => c[0]), intent: window.__exitCalls.find((c) => c[0] === 'postMessage')?.[1], launch: window.__exitCalls.find((c) => c[0] === 'reLaunch')?.[1], fields: raw ? Object.keys(JSON.parse(raw)).length : 0 };
     });
-    ok('先落盘再发意图、最后后退', state.calls.indexOf('postMessage') === 0 && state.calls.indexOf('navigateBack') === 1, state.calls.join('→'));
+    ok('先落盘再发意图、最后 reLaunch', state.calls.join('→') === 'postMessage→reLaunch', state.calls.join('→'));
+    ok('直达「我的」/pages/me/index', state.launch?.url === '/pages/me/index', state.launch?.url);
+    ok('不再调 navigateBack', !state.calls.includes('navigateBack'));
     ok('存档 21 字段完整', state.fields === 21, `字段数 ${state.fields}`);
     ok('协议字段正确', state.intent?.action === 'anlewo:exit' && state.intent?.v === 1 && state.intent?.from === 'anlewo' && state.intent?.origin === new URL(BASE).origin);
-    ok('navigateBack delta=1', state.nav?.delta === 1);
-
-    // fail 不触发时，800ms 超时兜底必须 reLaunch，且只一次
-    await page.waitForFunction(() => window.__exitCalls.some((c) => c[0] === 'reLaunch'), null, { timeout: 3000 });
-    const after = await page.evaluate(() => ({ calls: window.__exitCalls.map((c) => c[0]), count: window.__exitCalls.filter((c) => c[0] === 'reLaunch').length }));
-    ok('fail 未触发时超时兜底 reLaunch 且只一次', after.count === 1 && after.calls.join('→') === 'postMessage→navigateBack→reLaunch', after.calls.join('→'));
-    const late = await page.evaluate(() => {
-      const nav = window.__exitCalls.find((c) => c[0] === 'navigateBack')[1];
-      nav.fail(new Error('late fail'));
-      return window.__exitCalls.filter((c) => c[0] === 'reLaunch').length;
-    });
-    ok('迟到的 fail 不会二次后退', late === 1);
     ok('无 JS 报错', errors.length === 0 && cdn.length === 0, [...errors, ...cdn].join(' | '));
     await ctx.close();
   }
@@ -151,7 +141,7 @@ try {
     ok('通道不可用时给可见提示', notes.some((t) => t.includes('暂时回不去')), notes.join(' | '));
     ok('控制台打明原因', logs.some((t) => t.includes('通道不可用')), logs.slice(-2).join(' | '));
     ok('无 JS 运行错误', errors.length === 0, errors.join(' | '));
-    await page.screenshot({ path: `${SHOTS}/08-no-bridge.png` });
+    await page.screenshot({ path: `${SHOTS}/09-no-bridge.png` });
     await ctx.close();
   }
 } finally {
