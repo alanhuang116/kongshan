@@ -35,7 +35,20 @@
 - [ ] Chrome / Safari 桌面与移动：菜单里没有「归」，Network 无 `res.wx.qq.com`，游戏、存档、册页照旧。
 - [ ] `ui=0` 截图模式不受影响；摇杆本体居中、疾键在右上不受影响。
 
+## 本版修复后・真机复验（发版后请按此走一遍）
+
+> 修的两处：① 弹层卡片改用只做 Y 位移的 `rise`（原先 `rise-x` 带 `translate(-50%)`，动画期间把卡片左推半个身位）；
+> ② JSSDK 改为进页面即预加载、失败/超时可重试，退出不再静默 return。
+
+1. 微信开发者工具打开小程序 → 书斋/四类入口进游戏，进页面时 Network 里应立刻看到 `jweixin-1.6.0.js` 请求完成（**不是**点「归去」时才发）。
+2. 点「册」→「归」：弹层从第一帧起就居中，「欲归去？」四个字与「且住」按钮完整不被裁切，没有"先偏左再跳回"的抖动。
+3. 点「归去」：**立刻**退回上一页（书斋/来源页），不该出现弹层关了但游戏还在跑。存档重进不丢。
+4. 页面栈只有一层的入口（如 home 走 `redirectTo`）：`navigateBack` 无效时，约 800ms 后应自动 `reLaunch` 到书斋，且只跳一次、不越过书斋。
+5. 弱网/断网把 `res.wx.qq.com` 拦掉再点「归去」：游戏底部应浮出「暂时回不去，请点小程序右上角关闭」，控制台有 `[anlewo] 退出未执行：wx.miniProgram 通道不可用`；再点一次「归去」应重新尝试加载而不是毫无反应。
+6. 普通浏览器回归：菜单无「归」、Network 无 `res.wx.qq.com`，其余玩法与存档照旧。
+7. iOS 若仍点「归去」无响应：再单独验证是否需要在 webview.js 的 `src` 后加 `#wechat_redirect`（本版未改 src）。
+
 ## 自动化
 
-- H5：`npm run typecheck`、`npm test`、`KS_URL=http://localhost:3800/ node tests/play/exit.mjs`。
+- H5：`npm run typecheck`、`npm test`、`KS_URL=http://localhost:3800/ node tests/play/exit.mjs`（含弹层 0/150/300/600ms 逐帧居中与通道失败兜底）。
 - 小程序：`npm --prefix E:/yiwen/yiwen-liuyao-mp test`（`tests/exit-message.test.mjs`）。

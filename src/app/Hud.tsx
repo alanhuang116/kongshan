@@ -3,7 +3,7 @@ import { PLACES } from '../world/site';
 import ExitConfirm from './ExitConfirm';
 import { GuaGlyph } from './Gua';
 import { branchOf, cn } from './calendar';
-import { exitToMiniProgram, isInMiniProgram } from './miniprogram';
+import { ensureJSSDK, exitToMiniProgram, isInMiniProgram } from './miniprogram';
 import { useBrush, useGlyphKey } from './face';
 import { doAct, getKs, openSheet, setRun, setStick, SUN, toggleMenu } from './ks';
 import { hasSheet } from './sheets/extra';
@@ -331,6 +331,11 @@ export default function Hud() {
   // 十二消息卦：按月（默认）显这一月之卦，按时辰显这一时之卦（天时那一页上切换）
   const xx = useStore(ui, (s) => s.xx), month = useStore(ui, (s) => s.month);
   const [touch] = useState(coarse);
+  // 小程序里一进页面就预加载 JSSDK：等到点「归去」那一刻才开始下载，弱网下会静默失败
+  // （浏览器/独立 H5 直接早退，不发任何请求）
+  useEffect(() => {
+    if (isInMiniProgram()) void ensureJSSDK();
+  }, []);
   useEffect(() => {
     if (!menu) return;
     // 弹层开着时 Esc 只关弹层，别把册页一起收了（ExitConfirm 自己会听同一个键）

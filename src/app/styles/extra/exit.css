@@ -6,7 +6,8 @@
 
 /* 二次确认：墨色半透明遮罩 + 居中竹简卡片；点遮罩本身等于「且住」 */
 .exit-mask { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: calc(var(--sat) + 20px) calc(var(--sar) + 20px) calc(var(--sab) + 20px) calc(var(--sal) + 20px); background: color-mix(in srgb, var(--ink) 44%, transparent); animation: fade 0.3s var(--out) backwards; }
-.exit-card { position: relative; width: min(360px, 100%); display: grid; gap: 12px; padding: 24px 28px 22px; text-align: center; animation: rise-x 0.45s var(--out) backwards; }
+/* 卡片靠父级 grid 居中，自身没有 left:50%：只能做 opacity + Y 位移，绝不能套 rise-x（它带 translate(-50%) 会把卡片左推半个身位） */
+.exit-card { position: relative; width: min(360px, 100%); display: grid; gap: 12px; padding: 24px 28px 22px; text-align: center; animation: rise 0.45s var(--out) backwards; }
 .exit-title { font-family: var(--brush); font-size: 29px; line-height: 1.2; letter-spacing: 0.16em; color: var(--title); }
 .exit-desc { font-family: var(--kai); font-size: 15.5px; line-height: 1.8; letter-spacing: 0.08em; color: var(--ink-2); text-wrap: pretty; }
 .exit-actions { display: flex; justify-content: center; gap: 12px; padding-top: 6px; }
