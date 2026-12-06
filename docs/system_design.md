@@ -8,7 +8,7 @@
 
 ## 0. 方案总览一句话 + 整体架构图
 
-**一句话**：在 H5 右上「册」竹简菜单底部加一枚仅微信小程序内可见的「归」条目 → 二次确认 → H5 先同步 flush 存档，再尽力 `postMessage` 埋点，最后 `location.replace('/')` 在同一个 web-view 内换页回 liuyao H5 首页；`postMessage`/`bindmessage` 仅作可选的来源登记与埋点，**不承担退出动作本身**。
+**一句话**：在 H5 右上「册」竹简菜单底部加一枚仅微信小程序内可见的「归」条目 → 二次确认 → H5 先同步 flush 存档，再尽力 `postMessage` 埋点，最后 `location.replace('https://liuyao.iwenxuai.com/?v=me')` 在同一个 web-view 内跨域换页回 liuyao「我的」页；`postMessage`/`bindmessage` 仅作可选的来源登记与埋点，**不承担退出动作本身**。
 
 ### 0.1 整体架构链路图（含每一环所在文件）
 
@@ -26,7 +26,7 @@ flowchart TD
     subgraph BRIDGE["微信 web-view 通道"]
         G["window.wx.miniProgram<br/>（容器注入 或 按需加载 jweixin-1.6.0.js）"]
         H["wx.miniProgram.postMessage<br/>仅暂存，不立即送达"]
-        I["location.replace('/')<br/>同域换页回 H5 首页"]
+        I["location.replace('https://liuyao.iwenxuai.com/?v=me')<br/>跨域换页回 liuyao「我的」"]
     end
 
     subgraph MP["小程序 · E:/yiwen/yiwen-liuyao-mp"]
@@ -34,7 +34,7 @@ flowchart TD
         K["pages/webview/webview.js<br/>onMessage(e) 校验协议 + 埋点<br/>（不再次导航）"]
         L["lib/exit-protocol.js（新建）<br/>isValidExitIntent 白名单校验"]
         M["lib/route.js · returnToStudy()<br/>仅 webview 页「返回书斋」按钮使用"]
-        N["liuyao H5 首页 /<br/>（config.url = 站点根）"]
+        N["liuyao「我的」<br/>https://liuyao.iwenxuai.com/?v=me"]
         O["pages/shu/index?stay=1<br/>书斋（受限设备伪装页）"]
     end
 
@@ -60,7 +60,7 @@ flowchart TD
 | --- | --- | --- |
 | `<web-view>` 当前只有 `binderror`，**无 `bindmessage`** | `webview.wxml:2` | 需新增 `bindmessage="onMessage"` |
 | `webview.js` 已隐藏首页按钮：`wx.hideHomeButton()` | `webview.js:17` | 用户痛点来源；「归」是替代返回入口 |
-| `returnToStudy()` = navigateBack 优先，否则 `reLaunch('/pages/shu/index?stay=1')` | `lib/route.js:54-59` | 仅 webview 页自己的「返回书斋」按钮使用；『归』改为同域 `location.replace('/')` 回 H5 首页，不换小程序页面栈 |
+| `returnToStudy()` = navigateBack 优先，否则 `reLaunch('/pages/shu/index?stay=1')` | `lib/route.js:54-59` | 仅 webview 页自己的「返回书斋」按钮使用；『归』改为跨域 `location.replace('https://liuyao.iwenxuai.com/?v=me')` 回 liuyao「我的」，不换小程序页面栈 |
 | 存档键 `anlewo:v1`，21 字段由 `Saved` 定义 | `store.ts:70, 79-82` | 不增不减字段；只加 flush 能力 |
 | 写盘是 300ms 防抖 `setTimeout` | `store.ts:232-236` | 需在退出前显式 flush，才能让「进度已存」成立 |
 | `keepSpot()` 已在 `visibilitychange:hidden` / `pagehide` 挂接 | `ks.ts:196-197` | 退出时再主动调一次并 flush 更稳 |
@@ -74,41 +74,43 @@ flowchart TD
 
 ## 1. 关键技术决策（结论 + 理由 + 备选对比）
 
-### 1.1 通信方式：同域换页回 H5 首页 `/`，`postMessage` 仅辅助
+### 1.1 通信方式：跨域换页回 liuyao「我的」，`postMessage` 仅辅助
 
 **权威依据（事实）**：微信官方 web-view 文档明确写：
 > `wx.miniProgram.postMessage`：向小程序发送消息，会在以下特定时机触发组件的 message 事件：**小程序后退、组件销毁、分享、复制链接（2.31.1）**。`e.detail = { data }`，data 是多次 postMessage 参数组成的数组。
 
 社区实践补充（事实）：postMessage **自身不能触发** `bindmessage`；必须再调用 `navigateTo/navigateBack/switchTab/reLaunch/redirectTo` 之一，回调才会被触发。
 
-**关键事实（真机实测 + 代码链）**：用户要落的是「我的」页点「进入体验」之后打开的那一页。
-- `pages/me/index.js:123` `enter() { return openExperience(() => this.visible); }` —— 不带 entry；
-- `lib/route.js:29` `resolveWebDestination(config, undefined)` —— 四个 entry 分支全不命中，返回 `config.url`；
-- 线上配置 `config.url = https://liuyao.iwenxuai.com` —— 即站点根 `/`；
-- 游戏挂在同域 `/bmRuLwwjwn/`，从「我的」进游戏是**同一个 web-view 内换页**，页面栈没有多一层。
+**关键事实（真机实测 + 代码链）**：
+- 游戏部署在 **`https://anlewo.iwenxuai.com`**（`deploy/k8s/deployment.yaml.tmpl:98` 的 host，独立 TLS / ingress）；liuyao H5 在 **`https://liuyao.iwenxuai.com`** —— **两个域**。
+- 用户要落的是 liuyao H5 的「我的」页：`https://liuyao.iwenxuai.com/?v=me`。
+- `location.origin` 是 `anlewo.iwenxuai.com`，拿它拼 `/` 只会回到安乐窝自己的根，等于没退出。
+- liuyao 本来就是该 web-view 的初始 src 域、在业务域名白名单里，web-view 内跨域换页是允许的。
 
 **结论（明确推荐）**：
 
 | 角色 | 方式 | 理由 |
 | --- | --- | --- |
-| **退出动作（主路径）** | H5 直接 `location.replace('/')` | 同域同 web-view 换页回 H5 首页；不需要 JSSDK、不需要 `navigateBack`、不需要 referrer 判断 |
+| **退出动作（主路径）** | H5 直接 `location.replace('https://liuyao.iwenxuai.com/?v=me')` | 跨域绝对地址；不需要 JSSDK、不需要 `navigateBack` |
 | **辅助通道（可选）** | 已经拿到 `wx.miniProgram` 就 `postMessage({data: exitIntent})` | 供小程序端登记来源/埋点；拿不到不加载、不等待、不挡换页 |
 | **小程序 `onMessage`** | 校验协议后**只登记、不导航** | 退出已由 H5 完成；`onMessage` 再导航会改变落点或造成二次跳转 |
 
-**为什么不是书斋伪装页 / 不是 `?v=me` / 不用 `navigateBack`**（真机反馈后的修正）：
+**决策记录：为什么不能用 `location.origin` / 不用 `navigateBack` / 不回书斋**：
+- `location.origin` 是 `anlewo.iwenxuai.com`，会回到安乐窝自己的根；必须用 liuyao 的绝对地址。
 - 早期方案 `navigateBack` + 800ms 后按 `document.visibilityState` 判断失败，`reLaunch('/pages/shu/index?stay=1')` 兜底，真机上落到了书斋/古诗词伪装页。
-- `/?v=me` 是「我的」页（进入体验的入口），不是进入体验后打开的那一页；且 H5 用 pushState 切页时 referrer 不可靠。
-- 同域换页进来时页面栈只有一层，`navigateBack` 无处可退；`location.replace('/')` 最直接、最确定。
+- 从 liuyao 进游戏是同一 web-view 内换页，页面栈只有一层，`navigateBack` 无处可退。
+- referrer 只作弱兜底：跨域默认只带 origin（strict-origin-when-cross-origin，`?v=me` 会被抹掉）；按 host 认 liuyao 后自己补 `/?v=me`。
 - `postMessage` 无法主动送达，只能做登记，不能承担退出。
 
 **备选对比**：
 
 | 方案 | 描述 | 评价 |
 | --- | --- | --- |
-| A（采用） | H5 `location.replace('/')`；有通道才 postMessage 埋点 | ✅ 落点就是进入体验后打开的 H5 首页；不需要小程序能力 |
-| B | H5 `navigateBack` + `fail→reLaunch('/pages/shu/index?stay=1')` | ❌ 真机已证实落到书斋/古诗词伪装页；`visibilityState` 判据误判 |
-| C | H5 `reLaunch` 到某个小程序原生页，或回 `/?v=me` | ❌ 目标不是原生页，也不是「我的」入口页；落点不稳 |
-| D | H5 只 postMessage，靠 `onMessage` 导航 | ❌ 不可行：postMessage 不触发 bindmessage，需先导航，导致双重后退 |
+| A（采用） | H5 `location.replace('https://liuyao.iwenxuai.com/?v=me')`；有通道才 postMessage 埋点 | ✅ 跨域回到 liuyao「我的」；不需要小程序能力 |
+| B | H5 `location.origin + '/'` | ❌ 回到安乐窝自己的根，用户觉得「没退出来」 |
+| C | H5 `navigateBack` + `fail→reLaunch('/pages/shu/index?stay=1')` | ❌ 真机已证实落到书斋/古诗词伪装页；`visibilityState` 判据误判 |
+| D | H5 `reLaunch` 到某个小程序原生页 | ❌ 目标不是原生页；页面栈/guardPage 都会掺进来 |
+| E | H5 只 postMessage，靠 `onMessage` 导航 | ❌ 不可行：postMessage 不触发 bindmessage，需先导航，导致双重后退 |
 
 ### 1.2 JSSDK 引入方式：优先零请求探测，必要时按需动态加载
 
@@ -291,7 +293,7 @@ classDiagram
     MiniProgramBridge ..> ExitIntent : 构造并 postMessage
     MiniProgramBridge --> KsRuntime : flushProgress
     KsRuntime --> StorePersistence : flushSave
-    WxMiniProgram ..> WebviewPage : postMessage 登记；location.replace('/') 销毁 web-view
+    WxMiniProgram ..> WebviewPage : postMessage 登记；location.replace('https://liuyao.iwenxuai.com/?v=me') 销毁 web-view
     WxMiniProgram ..> WebviewPage : postMessage 经 bindmessage 送达
     WebviewPage --> ExitProtocol : 校验 e.detail.data[]
     WebviewPage ..> RouteLib : back 按钮复用 returnToStudy
@@ -313,7 +315,8 @@ export interface WxMiniProgram {
   postMessage(opts: { data: ExitIntent }): void;
 }
 
-// 同域换页回 H5 首页（站点根 /）；不依赖小程序原生页
+// 跨域换页回 liuyao「我的」；不依赖小程序原生页
+export const LIUYAO_ME_URL = 'https://liuyao.iwenxuai.com/?v=me';
 export function exitReturnUrl(): string;
 ```
 
@@ -323,7 +326,7 @@ export function exitReturnUrl(): string;
 export function isInMiniProgram(): boolean;                    // 同步，render 时决定显隐
 export function getWx(): WxMiniProgram | null;                 // 优先复用注入对象
 export async function ensureJSSDK(): Promise<boolean>;         // 按需加载，浏览器恒 false
-export async function exitToMiniProgram(): Promise<void>;      // flush → 有通道才 postMessage → location.replace('/')
+export async function exitToMiniProgram(): Promise<void>;      // flush → 有通道才 postMessage → location.replace('https://liuyao.iwenxuai.com/?v=me')
 ```
 
 ### 3.4 确认弹层 Props
@@ -392,8 +395,8 @@ sequenceDiagram
             M->>W: postMessage({action:'anlewo:exit',v:1,nonce,ts,from,origin})
             Note right of W: 数据暂存；web-view 销毁时可能送达也可能不送达
         end
-        M->>M: location.replace(exitReturnUrl())（恒为 H5 首页 /）
-        V-->>U: 同一 web-view 内换页回进入体验后打开的 H5 首页
+        M->>M: location.replace(exitReturnUrl())（恒为 liuyao 我的页）
+        V-->>U: 同一 web-view 内跨域换页回 liuyao「我的」页
         opt 仅当 location.replace 本身失败
             M->>M: console.error + addNote 可见提示
             V-->>U: 留在游戏，看到「暂时回不去，请点小程序右上角关闭」
@@ -422,7 +425,7 @@ sequenceDiagram
 #### T01 —— 基础设施：通道模块 + 类型声明 + 存档 flush（P0）
 - **源文件**：`src/app/miniprogram.ts`（新增）、`src/types/env.d.ts`（修改）、`src/app/store.ts`（修改）、`src/app/ks.ts`（修改）
 - **依赖**：无
-- **要点**：① 环境判断 `isInMiniProgram()`（UA + `__wxjs_environment`，浏览器恒 false）；② `getWx()` 零请求探测 + `ensureJSSDK()` 按需加载；③ `exitToMiniProgram()` 编排：flush → 有通道才 postMessage → `location.replace('/')`；④ `flushSave()`（清 pending + 同步 persist）、`flushProgress()`（keepSpot + flushSave）；⑤ `Window.wx` 类型声明
+- **要点**：① 环境判断 `isInMiniProgram()`（UA + `__wxjs_environment`，浏览器恒 false）；② `getWx()` 零请求探测 + `ensureJSSDK()` 按需加载；③ `exitToMiniProgram()` 编排：flush → 有通道才 postMessage → `location.replace('https://liuyao.iwenxuai.com/?v=me')`；④ `flushSave()`（清 pending + 同步 persist）、`flushProgress()`（keepSpot + flushSave）；⑤ `Window.wx` 类型声明
 - **验收点**：`tsc --noEmit` 通过；Node/浏览器环境下 `isInMiniProgram()` 返回 false；`flushSave()` 后 `localStorage['anlewo:v1']` 立即可读且字段仍为 21 个
 
 #### T02 —— H5 交互：「归」入口 + 确认弹层 + 样式（P0）
@@ -456,12 +459,12 @@ graph LR
 ### 5.4 Shared Knowledge（工程师必读的跨端约定）
 
 - **协议常量两端一致**：`action='anlewo:exit'`、`v=1`、`from='anlewo'`、时间窗 ±60s。改一处必须同步 `miniprogram.ts` 与 `lib/exit-protocol.js`。
-- **退出落点**：`exitReturnUrl()` 恒返回 `location.origin + '/'`（H5 首页 = 「我的」页点「进入体验」后打开的 `config.url`）；游戏与 liuyao H5 同域同 web-view，用 `location.replace('/')` 换页，不换小程序页面栈。`lib/route.js` 的 `returnToStudy()` 只服务 webview 页自己的「返回书斋」按钮，与『归』无关。
+- **退出落点**：`exitReturnUrl()` 恒返回 `LIUYAO_ME_URL = 'https://liuyao.iwenxuai.com/?v=me'`（referrer 仅作 liuyao host 兜底）；游戏在 `anlewo.iwenxuai.com`、liuyao H5 在 `liuyao.iwenxuai.com`，**跨域**，必须用绝对地址；`location.origin` 会回到安乐窝自己的根。`lib/route.js` 的 `returnToStudy()` 只服务 webview 页自己的「返回书斋」按钮，与『归』无关。
 - **存档约定**：所有存档改动只经 `patch()`；退出前用 `flushProgress()` 主动落盘；`KEY='anlewo:v1'` 与 21 字段**任何情况下都不增不减**。
 - **环境判断**：「归」显隐只看 `isInMiniProgram()` 同步结果；浏览器恒 false；不得用异步 `getEnv` 决定显隐（会闪现）。
 - **零网络请求**：JSSDK 只在小程序环境、点击退出且未注入时加载；浏览器不加载、不发任何新请求。
 - **红线文件**：`main.tsx` 两处入口 + 五连击调试面板行一行不改；`App.tsx` 不改（样式靠 glob 自动引入）。
-- **退出导航独占**：小程序 `onMessage` 只登记不导航；退出导航由 H5 的 `location.replace('/')` 独占。
+- **退出导航独占**：小程序 `onMessage` 只登记不导航；退出导航由 H5 的 `location.replace('https://liuyao.iwenxuai.com/?v=me')` 独占。
 - **文案固定**：弹层标题「欲归去？」、正文「此间进度已存，来日可再续游。」、次按钮「且住」、主按钮「归去」；不加 toast。
 
 ---
@@ -472,7 +475,7 @@ graph LR
 
 - **事实**：`store.ts:232-236` 的 `saved.sub` 用 300ms 防抖写盘；`ks.ts:196-197` 虽在 `visibilitychange:hidden`/`pagehide` 调 `keepSpot()`，但它内部也是 `patch()` → 再走 300ms 防抖。小程序 web-view 被销毁时 JS 上下文可能来不及跑完定时器。
 - **风险**：不 flush 时，最后一次位置/操作可能丢失，与弹层正文"此间进度已存"不符。
-- **措施**：`exitToMiniProgram()` 第一步调用 `flushProgress()` = `keepSpot()`（写当前位置）+ `flushSave()`（清 pending、同步 `persist()`）。确认「归去」到 `location.replace('/')` 之间存档已落盘。
+- **措施**：`exitToMiniProgram()` 第一步调用 `flushProgress()` = `keepSpot()`（写当前位置）+ `flushSave()`（清 pending、同步 `persist()`）。确认「归去」到 `location.replace('https://liuyao.iwenxuai.com/?v=me')` 之间存档已落盘。
 
 ### 6.2 21 字段不破坏
 
@@ -497,10 +500,10 @@ graph LR
 
 | # | 风险 | 影响 | 缓解措施 | 是否需用户拍板 |
 | --- | --- | --- | --- | --- |
-| 1 | **postMessage 时机不确定**：只在后退/销毁/分享/复制链接送达，非实时 | 若误用它做退出触发会失效 | 退出主路径直接 `location.replace('/')` 回 H5 首页；postMessage 仅辅助登记；已在 1.1 说明各备选不可行 | ✅ 已拍板采用本方案 |
+| 1 | **postMessage 时机不确定**：只在后退/销毁/分享/复制链接送达，非实时 | 若误用它做退出触发会失效 | 退出主路径直接 `location.replace('https://liuyao.iwenxuai.com/?v=me')` 跨域回 liuyao「我的」；postMessage 仅辅助登记；已在 1.1 说明各备选不可行 | ✅ 已拍板采用本方案 |
 | 2 | **`wx.miniProgram` 是否自动注入不确定** | 影响是否需加载 JSSDK | `getWx()` 先探测；无则仅小程序内按需加载 `jweixin-1.6.0.js`；两种写法都可用 | ⚠️ 需真机验证注入行为，但方案已兼容两种，无需拍板 |
 | 3 | **业务域名 / JSSDK 配置** | 域名未配置则 web-view 打不开或 JSSDK 失效 | 确认 H5 域名已在小程序后台"业务域名"白名单；JSSDK 走官方 CDN 无需签名配置（web-view 内 miniProgram 接口无需 config） | ✅ 需管理员确认业务域名已配置 |
-| 4 | **iOS / Android 差异**：iOS 偶发 JSSDK 调用无响应 | 个别 iOS 设备点「归去」无反应 | 官方建议 src 后加 `#wechat_redirect`；本方案默认不改 src，真机复现后在 `webview.js` src 拼接处定点处理；另有 `location.replace` 同域换页兜底 | ⚠️ 真机验证后再定是否加 `#wechat_redirect` |
+| 4 | **iOS / Android 差异**：iOS 偶发 JSSDK 调用无响应 | 个别 iOS 设备点「归去」无反应 | 官方建议 src 后加 `#wechat_redirect`；本方案默认不改 src，真机复现后在 `webview.js` src 拼接处定点处理；另有 `location.replace` 跨域换页兜底 | ⚠️ 真机验证后再定是否加 `#wechat_redirect` |
 | 5 | **`hideHomeButton()` 与系统返回的交互** | 已隐藏原生首页按钮，用户无原生返回入口 | 这正是「归」存在的意义；保留 `wx.hideHomeButton()` 不动；「归」提供显式返回；系统手势返回仍走原有页面栈 | 否 |
 | 6 | **独立 H5 无小程序宿主时降级** | 按钮误显会导致点击无效 | `isInMiniProgram()` 严格 UA 判定，浏览器恒 false；`ensureJSSDK()` 浏览器早退；菜单无「归」，体验零变化 | 否 |
 | 7 | **误触与二次确认** | 退出是破坏性导航 | 必须二次确认；焦点初始落「且住」；Esc/遮罩可取消；无 toast 打断；点区 ≥44px 防点偏 | 否 |
@@ -511,7 +514,7 @@ graph LR
 
 1. `wx.miniProgram` 在当前微信版本 web-view 中是否默认注入 —— 真机验证（方案已兼容两种，不阻塞开发）。
 2. 微信开发者工具 web-view UA 是否含 `miniProgram` —— 影响工具内可见性，不影响真机。
-3. entry 有 home/study/experience/companion 四类落点；产品要求「退出直接到进入体验的页面」—— 已按同域 `location.replace('/')` 实现（H5 首页 = `config.url`），不再与小程序页面栈/entry 相关。
+3. entry 有 home/study/experience/companion 四类落点；产品要求「退出直接到进入体验的页面」—— 已按跨域 `location.replace('https://liuyao.iwenxuai.com/?v=me')` 实现，不再与小程序页面栈/entry 相关。
 4. 是否需要在小程序端记录退出埋点（当前设计为 `console.info` 占位）—— 若有无埋点系统需产品/数据侧确认具体上报目标。
 
 ---
@@ -533,14 +536,14 @@ graph LR
 
 **微信开发者工具**
 - [ ] 从「我的」页点「进入体验」打开 webview → 游戏内「册」→「归」可见。
-- [ ] 点「归」→ 弹层出现；点「且住」留在游戏；点「归去」回到 H5 首页 `/`。
+- [ ] 点「归」→ 弹层出现；点「且住」留在游戏；点「归去」跨域回到 liuyao「我的」。
 - [ ] 模拟 `bindmessage`：工具里在 webview 右键调试，注入合法/伪造消息，确认只登记不导航、无二次后退。
 - [ ] 原有 `binderror` 错误页与"返回书斋"按钮功能不变。
 
 **真机 iOS / Android（微信）**
 - [ ] 入口四类（home/study/experience/companion）进入游戏，「归」均可见可用。
-- [ ] 点「归去」：存档不丢（重进游戏从上次位置继续），同域换页回到 H5 首页 `/`。
-- [ ] 从 home/study/experience/companion 任意入口退出，都回到 H5 首页 `/`（不随入口/来源页变化）。本版不换小程序页面栈，guardPage 与退出无关。
+- [ ] 点「归去」：存档不丢（重进游戏从上次位置继续），跨域换页回到 `https://liuyao.iwenxuai.com/?v=me`。
+- [ ] 从 home/study/experience/companion 任意入口退出，都跨域回到 `liuyao.iwenxuai.com/?v=me`（不随入口/来源页变化）。本版不换小程序页面栈，guardPage 与退出无关。
 - [ ] iOS 上若「归去」无响应 → 验证是否需要 `#wechat_redirect`（风险 #4）。
 - [ ] 弱网/无网：点击退出后行为可接受（本地存档已落盘，返回不依赖网络）。
 
@@ -550,7 +553,7 @@ graph LR
 
 ### 8.3 验收判定标准
 
-1. 功能：微信小程序内「归」可一键同域换页回 H5 首页 `/`；浏览器完全无感。
+1. 功能：微信小程序内「归」可一键跨域换页回 `https://liuyao.iwenxuai.com/?v=me`；浏览器完全无感。
 2. 安全：伪造/过期/跨域的 postMessage 被忽略；无双重后退。
 3. 存档：退出前后 `anlewo:v1` 21 字段不变且不丢进度。
 4. 红线：`main.tsx` 两行入口与调试面板行零改动；默认零网络请求成立。

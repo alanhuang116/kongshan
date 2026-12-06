@@ -1,6 +1,6 @@
 /**
  * 「归去」通道的契约守卫：环境显隐、协议字段、flush→埋点→换页的顺序、存档 21 字段，
- * 退出恒回 H5 首页 `/`，以及 JSSDK 失败/超时可重试。
+ * 跨域退出恒回 liuyao「我的」页，以及 JSSDK 失败/超时可重试。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -18,16 +18,17 @@ const { calls, store } = vi.hoisted(() => {
 // 退出编排只关心「先落盘再换页」；flushProgress 自身的行为由 store/ks 的现有测试负责
 vi.mock('../../src/app/ks', () => ({ flushProgress: () => { calls.push('flushProgress'); } }));
 
-import { ensureJSSDK, exitReturnUrl, exitToMiniProgram, getWx, isInMiniProgram } from '../../src/app/miniprogram';
+import { ensureJSSDK, exitReturnUrl, exitToMiniProgram, getWx, isInMiniProgram, LIUYAO_ME_URL } from '../../src/app/miniprogram';
 import { flushSave, patch, ui } from '../../src/app/store';
 
 const MINI_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) miniProgram MicroMessenger/8.0.40';
 const BROWSER_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36';
-const ORIGIN = 'https://anlewo.test';
-const HOME = ORIGIN + '/';
-const GAME_URL = ORIGIN + '/bmRuLwwjwn/';
+const GAME_ORIGIN = 'https://anlewo.iwenxuai.com';
+const GAME_URL = GAME_ORIGIN + '/bmRuLwwjwn/';
+const LIUYAO_ORIGIN = 'https://liuyao.iwenxuai.com';
+const LIUYAO_ME = LIUYAO_ORIGIN + '/?v=me';
 
-const loc = { origin: ORIGIN, href: GAME_URL, replace: vi.fn() };
+const loc = { origin: GAME_ORIGIN, href: GAME_URL, replace: vi.fn() };
 
 /** 一套够用的 DOM 桩：script 的 onload/onerror 由测试自己触发；referrer 可按用例改 */
 const domStub = () => {
@@ -91,22 +92,30 @@ describe('小程序环境判断', () => {
   });
 });
 
-describe('exitReturnUrl：恒回 H5 首页根路径', () => {
-  it('没有 referrer 时回 /', () => {
+describe('exitReturnUrl：跨域恒回 liuyao「我的」', () => {
+  it('没有 referrer：回 liuyao 我的页（不是安乐窝自己的根）', () => {
     domStub();
-    expect(exitReturnUrl()).toBe(HOME);
+    expect(exitReturnUrl()).toBe(LIUYAO_ME);
+    expect(LIUYAO_ME_URL).toBe(LIUYAO_ME);
   });
-  it('任意同源 referrer（/?v=me、/?v=journal、游戏路径）都回 /', () => {
+  it('location.origin 是 anlewo.iwenxuai.com 且无 referrer：仍是 liuyao 我的页', () => {
+    domStub();
+    expect(loc.origin).toBe(GAME_ORIGIN);
+    expect(exitReturnUrl()).toBe(LIUYAO_ME);
+  });
+  it('referrer 是 liuyao（跨域只带 origin）→ 补 /?v=me', () => {
     const { doc } = domStub();
-    for (const ref of [ORIGIN + '/?v=me', ORIGIN + '/?v=journal', GAME_URL]) {
+    for (const ref of [LIUYAO_ORIGIN + '/', LIUYAO_ORIGIN + '/?v=journal']) {
       doc.referrer = ref;
-      expect(exitReturnUrl()).toBe(HOME);
+      expect(exitReturnUrl()).toBe(LIUYAO_ME);
     }
   });
-  it('跨源 referrer 也回 /', () => {
+  it('referrer 是安乐窝自己 / 外站 / 空 → 一律常量', () => {
     const { doc } = domStub();
-    doc.referrer = 'https://evil.test/?v=journal';
-    expect(exitReturnUrl()).toBe(HOME);
+    for (const ref of [GAME_URL, GAME_ORIGIN + '/?v=me', 'https://evil.test/?v=journal', '']) {
+      doc.referrer = ref;
+      expect(exitReturnUrl()).toBe(LIUYAO_ME);
+    }
   });
 });
 
@@ -146,19 +155,19 @@ describe('归去编排', () => {
     expect(intent.action).toBe('anlewo:exit');
     expect(intent.v).toBe(1);
     expect(intent.from).toBe('anlewo');
-    expect(intent.origin).toBe(ORIGIN);
+    expect(intent.origin).toBe(GAME_ORIGIN);
     expect(intent.ts).toBeGreaterThan(Date.now() - 60000);
     expect(intent.nonce).toMatch(/^\d{13}-[0-9a-z]{8,12}$/);
     expect(intent.nonce.length).toBeGreaterThanOrEqual(8);
     expect(intent.nonce.length).toBeLessThanOrEqual(64);
     expect(loc.replace).toHaveBeenCalledTimes(1);
-    expect(loc.replace).toHaveBeenCalledWith(HOME);
+    expect(loc.replace).toHaveBeenCalledWith(LIUYAO_ME);
   });
   it('登记失败不挡换页', async () => {
     const api = bridge();
     api.postMessage.mockImplementation(() => { throw new Error('no bridge'); });
     await exitToMiniProgram();
-    expect(loc.replace).toHaveBeenCalledWith(HOME);
+    expect(loc.replace).toHaveBeenCalledWith(LIUYAO_ME);
   });
   it('没有 wx 通道：不加载 JSSDK、不等待，仍然换页回 /', async () => {
     vi.stubGlobal('navigator', { userAgent: MINI_UA });
@@ -166,7 +175,7 @@ describe('归去编排', () => {
     const { doc } = domStub();
     await exitToMiniProgram();
     expect(doc.createElement).not.toHaveBeenCalled();
-    expect(loc.replace).toHaveBeenCalledWith(HOME);
+    expect(loc.replace).toHaveBeenCalledWith(LIUYAO_ME);
     expect(ui.get().notes.some((n) => n.text.includes('暂时回不去'))).toBe(false);
     expect(calls).toEqual(['flushProgress']);
   });

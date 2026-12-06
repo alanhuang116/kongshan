@@ -63,7 +63,7 @@ classDiagram
     MiniProgramBridge ..> ExitIntent : 构造并 postMessage
     MiniProgramBridge --> KsRuntime : flushProgress
     KsRuntime --> StorePersistence : flushSave
-    WxMiniProgram ..> WebviewPage : postMessage 登记；location.replace('/') 销毁 web-view
+    WxMiniProgram ..> WebviewPage : postMessage 登记；location.replace('https://liuyao.iwenxuai.com/?v=me') 跨域销毁 web-view
     WxMiniProgram ..> WebviewPage : postMessage 经 bindmessage 送达
     WebviewPage --> ExitProtocol : 校验 e.detail.data[]
     WebviewPage ..> RouteLib : back 按钮复用 returnToStudy

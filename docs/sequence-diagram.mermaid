@@ -37,8 +37,8 @@ sequenceDiagram
             M->>W: postMessage({action:'anlewo:exit',v:1,nonce,ts,from,origin})
             Note right of W: 数据暂存；web-view 销毁时可能送达也可能不送达
         end
-        M->>M: location.replace(exitReturnUrl())（恒为 H5 首页 /）
-        V-->>U: 同一 web-view 内换页回进入体验后打开的 H5 首页
+        M->>M: location.replace(exitReturnUrl())（恒为 liuyao 我的页）
+        V-->>U: 同一 web-view 内跨域换页回 https://liuyao.iwenxuai.com/?v=me
         opt 仅当 location.replace 本身失败
             M->>M: console.error + addNote 可见提示
             V-->>U: 留在游戏，看到「暂时回不去，请点小程序右上角关闭」
